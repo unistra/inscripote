@@ -1,0 +1,24 @@
+{
+  "blocks": [
+    {
+      "title": "Qu’est-ce que {nom_du_chatbot} ?",
+      "text": "{nom_du_chatbot} est un chatbot d’assistance conçu dans le cadre d’une expérimentation visant à explorer l’utilisation de l’intelligence artificielle générative.\n\nGrâce à la technologie RAG (Retrieval Augmented Generation), un grand modèle de langage (LLM) est adapté à une documentation spécifique.\n\nL’expérimentation est entièrement maîtrisée par l’établissement, qui héberge l’infrastructure dans son propre datacenter. Ainsi, toutes les données traitées restent locales, et nous suivons une démarche de sobriété énergétique pour limiter l’empreinte carbone de l’outil."
+    },
+    {
+      "title": "Collecte de données",
+      "text": "Le chatbot collecte des données techniques et anonymes.\n\nLes données collectées de type statistiques d’utilisation seront communiquées aux seuls destinataires suivants : administrateurs techniques du site, chefferie de projet et gouvernance de l’établissement.\n\nLes requêtes faites au chatbot peuvent être monitorées sur un court terme afin de recenser le type de questions le plus fréquent."
+    },
+    {
+      "title": "Vos droits",
+      "text": "Le service étant anonyme, il n’y a pas de traitement de données à caractère personnel permettant d’identifier directement ou indirectement une personne physique. À ce titre, aucune législation protectrice des données à caractère personnel ne s’applique.\n\nPour toute question, vous pouvez contacter le délégué à la protection des données (DPO) de l’établissement."
+    },
+    {
+      "title": "Fonctionnement de l’outil",
+      "text": "L’outil s’appuie sur la technologie RAG (Retrieval Augmented Generation), qui permet d’obtenir des réponses adaptées à la documentation de l’établissement.\n\nCependant, en raison de la nature probabiliste des modèles d’intelligence artificielle, des hallucinations (réponses erronées ou non fiables) peuvent survenir. Il est donc important de vérifier les informations fournies.\n\n{nom_du_chatbot} ne peut bien évidemment pas remplacer l'expertise et les conseils des services compétents de l'établissement, il a pour vocation de vous donner des informations générales. Chaque situation est spécifique et peut nécessiter un examen attentif. En cas de doute, il est indispensable de prendre attache auprès des services compétents."
+    }
+  ],
+  "terms": {
+    "title": "Conditions Générales d’Utilisation",
+    "text": "Le service {nom_du_chatbot} est déployé dans le cadre d’une expérimentation. Il a pour objectif d’assister les usagers dans leurs questions.\n\nL’utilisation de ce service suppose une attitude responsable : il ne doit pas être utilisé de manière nuisible au bon fonctionnement du service, ni pour porter préjudice à des personnes ou entités.\n\nEn cas de problèmes techniques ou de contenu inapproprié, l’utilisateur s’engage à signaler ces incidents afin d’améliorer continuellement le service.\n\nL’expérimentation peut être interrompue ou modifiée à tout moment. Le service peut être indisponible ou évoluer en fonction des besoins et des retours."
+  }
+}

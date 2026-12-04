@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assistant Moodle - Service expérimental de l’Université de Strasbourg</title>
+  <meta name="description" content="Un chatbot d'assistance conçu pour répondre à vos questions sur l'utilisation de la plateforme Moodle de l'Université de Strasbourg.">
+  <meta name="keywords" content="chatbot, unistra, strasbourg, université, moodle, documentation, aide, support, e-learning, RAG, LLM, intelligence artificielle, étudiant, enseignant">
+  <meta name="author" content="Université de Strasbourg">
+  <link rel="icon" href="/images/uds_ico.ico" type="image/png">
+  <link rel="stylesheet" href="https://unpkg.com/@iaat/chatbot@1.0.5/dist/css/chatbot.min.css">
+  <link rel="preload" href="/fonts/UnistraA-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-Italic.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-BoldItalic.ttf" as="font" type="font/ttf" crossorigin>
+  <style>
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Regular.ttf') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Bold.ttf') format('truetype');
+      font-weight: bold;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Italic.ttf') format('truetype');
+      font-weight: normal;
+      font-style: italic;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-BoldItalic.ttf') format('truetype');
+      font-weight: bold;
+      font-style: italic;
+      font-display: swap;
+    }
+
+    :root {
+      --primary-color: #f98012; /* Orange Moodle */
+      --primary-color-hover: #c4650e; /* Orange Moodle plus foncé */
+      --user-message-bg: #e6f2ff; /* Bleu clair pour l'utilisateur */
+      --bot-message-bg: #f1f1f1;
+      --background-color: #ffffff;
+      --text-color: #333;
+      --border-color: #ccc;
+      --font-family: 'UnistraA', Arial, sans-serif;
+      --base-font-size: 1.30rem;
+      --border-radius-main: 15px;
+      --border-radius-message: 18px;
+      --shadow-popup: 0 5px 15px rgba(0,0,0,0.3);
+      --shadow-toggle: 0 4px 8px rgba(0,0,0,0.2);
+      --popup-width: 768px;
+    }
+
+    body {
+      font-family: 'UnistraA', Arial, sans-serif;
+      font-size: 1.3em;
+      margin: 0;
+      padding: 0;
+      background-color: #f1f1f1;
+      color: #333;
+    }
+
+    header {
+      background-color: #555555;
+      color: white;
+      padding: 20px 40px;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 2em;
+    }
+
+    header p {
+      margin-top: 5px;
+      font-size: 1em;
+    }
+
+    .logo {
+      display: flex;
+      justify-content: center;
+      margin: 20px 0;
+    }
+
+    .logo img {
+      max-width: 150px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 40px 20px;
+      background-color: white;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+    }
+
+    h2 {
+      color: #f98012;
+      border-bottom: 2px solid #f98012;
+      padding-bottom: 5px;
+      margin-top: 30px;
+    }
+
+    .section {
+      margin-bottom: 30px;
+    }
+
+    .section p {
+      margin: 10px 0;
+    }
+
+    .section ul {
+      padding-left: 20px;
+      margin: 10px 0;
+    }
+
+    .section ul li {
+      margin-bottom: 5px;
+    }
+
+    .section a {
+      color: #003366;
+      text-decoration: none;
+    }
+
+    .section a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px;
+      background-color: #f1f1f1;
+      font-size: 0.9em;
+      color: #666;
+    }
+
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 1.5em;
+      }
+
+      .container {
+        padding: 20px;
+      }
+    }
+
+    #cgu-banner.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #iaat-chatbot {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #iaat-chatbot.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    #iaat-chatbot > * {
+      transform: translateY(20px);
+      transition: transform 0.5s ease;
+    }
+
+    #iaat-chatbot.visible > * {
+      transform: translateY(0);
+    }
+
+    #cgu-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: #f98012;
+      color: white;
+      padding-bottom: 20px;
+      text-align: center;
+      z-index: 9999;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #cgu-banner a {
+      color: #fff;
+      text-decoration: underline;
+    }
+
+    #acceptCGU {
+      transform: scale(1.5);
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    #cgu-banner label[for="acceptCGU"] {
+      color: white;
+      margin-left: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="content">
+    <header>
+      <div>
+        <img src="images/logo_unistra.png" alt="Logo Unistra" style="height: 60px;">
+      </div>
+      <p><img src="images/Moodlelogo.svg" alt="Logo Moodle" style="height: 60px;"></p>
+      <h1 style="margin: 0; text-align: center; flex: 1;">
+        Assistant Moodle
+      </h1>
+      <p>Un service expérimental de l’université de Strasbourg</p>
+    </header>
+
+    <div class="container">
+      <div class="section">
+        <h2>Choisissez votre profil</h2>
+        <div id="model-selector" style="margin-bottom: 20px;">
+          <input type="radio" id="type-1" name="model_type" value="1" checked>
+          <label for="type-1" style="margin-right: 15px;">Étudiant</label>
+          <input type="radio" id="type-2" name="model_type" value="2">
+          <label for="type-2">Personnel</label>
+        </div>
+      </div>
+      <div class="section">
+        <h2>Qu’est-ce que cet assistant ?</h2>
+        <p>Cet assistant est un chatbot d'aide conçu pour répondre à vos questions concernant l'utilisation de la plateforme Moodle à l'Université de Strasbourg. Il est là pour vous guider à travers les fonctionnalités de Moodle, que vous soyez étudiant ou enseignant.</p>
+        <p>Grâce à la technologie RAG (Retrieval Augmented Generation), nous avons adapté un grand modèle de langage (LLM) à la documentation et aux guides d'utilisation spécifiques de Moodle à l'Unistra.</p>
+        <p>Cette expérimentation est entièrement maîtrisée par l’Université, qui héberge l’infrastructure dans son propre datacenter. Ainsi, toutes les données traitées restent locales, et nous suivons une démarche de sobriété énergétique pour limiter l’empreinte carbone de l’outil.</p>
+      </div>
+
+      <div class="section" id="cgu-content">
+        <h2>Conditions Générales d’Utilisation</h2>
+        <p>Ce service de chatbot est déployé dans le cadre d’une expérimentation et est destiné à tous les utilisateurs de la plateforme Moodle de l’Université de Strasbourg. Il a pour objectif d’assister les usagers dans leurs questions liées à l'utilisation de cet outil.</p>
+        <p>L’utilisation de ce service suppose une attitude responsable : il ne doit pas être utilisé de manière nuisible au bon fonctionnement du service, ni pour porter préjudice à des personnes ou entités.</p>
+        <p>En cas de problèmes techniques ou de contenu inapproprié, l’utilisateur s’engage à signaler ces incidents à l’Université afin d’améliorer continuellement le service.</p>
+        <p>L’expérimentation peut être interrompue ou modifiée à tout moment. Le service peut être indisponible ou évoluer en fonction des besoins et des retours.</p>
+      </div>
+
+      <div class="section">
+        <h2>Collecte de données</h2>
+        <p>Le chatbot collecte des données techniques et anonymes.</p>
+        <p>Les données collectées de type statistiques d’utilisation seront communiquées aux seuls destinataires suivants : administrateurs techniques du site, chefferie de projet et gouvernance de l’établissement.</p>
+        <p>Les requêtes faites au chatbot peuvent être monitorées sur un court terme afin de recenser le type de questions le plus fréquent.</p>
+      </div>
+
+      <div class="section">
+        <h2>Vos droits</h2>
+	<p>Le service « Assistant Moodle » étant anonyme, il n’y a pas de traitement de données à caractère personnel permettant d’identifier directement ou indirectement une personne physique. À ce titre, aucune législation protectrice des données à caractère personnel ne s’applique. L’inapplicabilité du Règlement Général sur la Protection des Données « RGPD » ainsi que de la loi du 6 janvier 1978 modifiée dite « Informatique et Libertés » ne permet pas de faire naître de droit pour l’usager.</p>
+	<p>Pour toute question, vous pouvez contacter le délégué à la protection des données (DPO) via l'outil d'assistance en ligne <a href="https://support.unistra.fr/">support.unistra.fr</a> ou par mail à l’adresse suivante : <a href="mailto:dpo@unistra.fr">dpo@unistra.fr</a></p>
+      </div>
+
+      <div class="section">
+        <h2>Fonctionnement de l’outil</h2>
+        <p>L’outil s’appuie sur la technologie RAG (Retrieval Augmented Generation), qui permet d’obtenir des réponses adaptées aux procédures de l’Université.</p>
+        <p>Cependant, en raison de la nature probabiliste des modèles d’intelligence artificielle, des hallucinations (réponses erronées ou non fiables) peuvent survenir. Il est donc important de vérifier les informations fournies.</p>
+        <p>Cet assistant ne peut bien évidemment pas remplacer l'expertise et les conseils des ingénieurs pédagogiques. Il a pour vocation de vous donner des informations générales sur l'utilisation de Moodle. Chaque situation est spécifique et peut nécessiter un examen attentif. En cas de doutes, il est indispensable que vous preniez attache auprès du support compétent par le biais du lien <strong>"Support Moodle"</strong> en bas de page.</p>
+      </div>
+      <div id="cgu-banner" class="hidden">
+        <p>En utilisant ce service, vous acceptez les <a href="#cgu-content">Conditions Générales d'Utilisation</a>.</p>
+        <input type="checkbox" id="acceptCGU">
+        <label for="acceptCGU">J'accepte les conditions d'utilisation</label>
+      </div>
+    </div>
+
+
+    <footer>
+      <p>© 2025 Université de Strasbourg | <a href="https://www.unistra.fr" target="_blank">unistra.fr</a> | <a
+          href="https://support.unistra.fr/#go-contact" target="_blank">Support Moodle</a> | <a href="mailto:idip-appui-numerique@unistra.fr"> Assistance IDIP (Questions pédagogiques)</a></p>
+    </footer>
+  </div>
+
+  <div id="iaat-chatbot">
+    <button class="cb-chat-toggle" aria-label="Ouvrir le chat">💬</button>
+    <div class="cb-chat-popup">
+      <header class="cb-chat-header">
+        <span id="chatbot-title-container">🤖 Assistant Moodle</span>
+        <div class="cb-chat-header-buttons">
+          <button class="cb-clear-chat" aria-label="Effacer la conversation">⟳</button>
+          <button class="cb-close-chat" aria-label="Fermer le chat">×</button>
+        </div>
+      </header>
+      <main class="cb-chat-messages"></main>
+      <form class="cb-chat-form">
+        <textarea class="cb-chat-input" rows="1" placeholder="Pose une question..."
+          aria-label="Votre message"></textarea>
+        <button type="submit" class="cb-chat-send-button" aria-label="Envoyer le message">➤</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/@iaat/chatbot@1.0.5/dist/js/chatbot.min.js"></script>
+  <script>
+    // Initialize chatbot with the correct model based on localStorage
+    const initialType = localStorage.getItem('chatbotModelType') || '1';
+    let initialProxyUrl = "{{ CHATBOT_PROXY_URL }}";
+    if (initialType === '2') {
+      initialProxyUrl += "?type=2";
+    } else {
+      initialProxyUrl += "?type=1";
+    }
+
+    window.chatbotInstance = new IaatChatbot('iaat-chatbot', {
+      proxyUrl: initialProxyUrl,
+      accessKey: "{{ CHATBOT_ACCESS_KEY }}",
+      openByDefault: "{{ CHATBOT_OPEN_BY_DEFAULT }}",
+      maxConversationLength: {{ CHATBOT_MAX_CONVERSATION_LENGTH }},
+      welcomeMessage: "{{ CHATBOT_WELCOME_MESSAGE }}",
+      stream: true
+    });
+  </script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const cguBanner = document.getElementById('cgu-banner');
+      const acceptCGU = document.getElementById('acceptCGU');
+      const iaatChatbot = document.getElementById('iaat-chatbot');
+      const modelSelector = document.getElementById('model-selector');
+      const titleContainer = document.getElementById('chatbot-title-container');
+
+      // --- CGU Logic ---
+      function setInitialState() {
+        if (localStorage.getItem('cguAccepted') === 'true') {
+          if (cguBanner) cguBanner.classList.add('hidden');
+          if (iaatChatbot) iaatChatbot.classList.add('visible');
+        } else {
+          if (cguBanner) cguBanner.classList.remove('hidden');
+        }
+      }
+
+      if (acceptCGU) {
+        acceptCGU.addEventListener('change', function () {
+          if (this.checked) {
+            localStorage.setItem('cguAccepted', 'true');
+            if (cguBanner) cguBanner.classList.add('hidden');
+            if (iaatChatbot) iaatChatbot.classList.add('visible');
+          }
+        });
+      }
+
+      setInitialState();
+
+      // --- Model Selector Logic ---
+      function updateProfileDisplay(type) {
+        if (!titleContainer) return;
+        if (type === '2') {
+          titleContainer.innerText = '🤖 Assistant Moodle : Personnel';
+        } else {
+          titleContainer.innerText = '🤖 Assistant Moodle : Étudiant';
+        }
+      }
+
+      const savedType = localStorage.getItem('chatbotModelType') || '1';
+      const selectedRadio = document.querySelector(`input[name="model_type"][value="${savedType}"]`);
+      if (selectedRadio) {
+        selectedRadio.checked = true;
+      }
+      updateProfileDisplay(savedType);
+
+      if (modelSelector) {
+        modelSelector.addEventListener('change', (event) => {
+          const selectedType = event.target.value;
+          localStorage.setItem('chatbotModelType', selectedType);
+          updateProfileDisplay(selectedType);
+
+          let newProxyUrl = "{{ CHATBOT_PROXY_URL }}";
+          if (selectedType === '2') {
+            newProxyUrl += "?type=2";
+          } else {
+            newProxyUrl += "?type=1";
+          }
+
+          if (window.chatbotInstance) {
+            window.chatbotInstance.setProxyUrl(newProxyUrl);
+          }
+        });
+      }
+    });
+  </script>
+</body>
+
+</html>

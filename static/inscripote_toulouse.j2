@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inscripote - Service expérimental de Toulouse INP</title>
+  <meta name="description" content="Inscripote est un chatbot d'assistance conçu pour répondre aux questions des étudiants concernant les inscriptions et admissions à Toulouse INP.">
+  <meta name="keywords" content="chatbot, inp, toulouse, prépa, inscription, admission, scolarité, RAG, LLM, intelligence artificielle, étudiant">
+  <meta name="author" content="Toulouse INP">
+  <link rel="icon" href="/images/uds_ico.ico" type="image/png">
+  <link rel="stylesheet" href="https://unpkg.com/@iaat/chatbot@1.0.5/dist/css/chatbot.min.css">
+    <link rel="preload" href="/fonts/Lato-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Lato-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Lato-Italic.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Lato-BoldItalic.ttf" as="font" type="font/ttf" crossorigin>
+  <style>
+    @font-face {
+      font-family: 'Lato';
+      src: url('/fonts/Lato-Regular.ttf') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'Lato';
+      src: url('/fonts/Lato-Bold.ttf') format('truetype');
+      font-weight: bold;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'Lato';
+      src: url('/fonts/Lato-Italic.ttf') format('truetype');
+      font-weight: normal;
+      font-style: italic;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'Lato';
+      src: url('/fonts/Lato-BoldItalic.ttf') format('truetype');
+      font-weight: bold;
+      font-style: italic;
+      font-display: swap;
+    }
+    :root {
+      --primary-color: #0073aa;
+      --primary-color-hover: #005a8c;
+      --user-message-bg: #e1f5fe;
+      --bot-message-bg: #f1f1f1;
+      --background-color: #ffffff;
+      --text-color: #333;
+      --border-color: #ccc;
+      --font-family: 'Lato', Arial, sans-serif;
+      --base-font-size: 1.30rem;
+      --border-radius-main: 15px;
+      --border-radius-message: 18px;
+      --shadow-popup: 0 5px 15px rgba(0,0,0,0.3);
+      --shadow-toggle: 0 4px 8px rgba(0,0,0,0.2);
+      --popup-width: 768px;
+    }
+
+    body {
+      font-family: 'Lato', Arial, sans-serif;
+      font-size: 1.3em;
+      margin: 0;
+      padding: 0;
+      background-color: #f1f1f1;
+      color: #333;
+    }
+
+    header {
+      background-color: #0073aa;
+      color: white;
+      padding: 20px 40px;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 2em;
+    }
+
+    header p {
+      margin-top: 5px;
+      font-size: 1em;
+    }
+
+    .logo {
+      display: flex;
+      justify-content: center;
+      margin: 20px 0;
+    }
+
+    .logo img {
+      max-width: 150px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 40px 20px;
+      background-color: white;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+    }
+
+    h2 {
+      color: #0073aa;
+      border-bottom: 2px solid #0073aa;
+      padding-bottom: 5px;
+      margin-top: 30px;
+    }
+
+    .section {
+      margin-bottom: 30px;
+    }
+
+    .section p {
+      margin: 10px 0;
+    }
+
+    .section ul {
+      padding-left: 20px;
+      margin: 10px 0;
+    }
+
+    .section ul li {
+      margin-bottom: 5px;
+    }
+
+    .section a {
+      color: #003366;
+      text-decoration: none;
+    }
+
+    .section a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px;
+      background-color: #f1f1f1;
+      font-size: 0.9em;
+      color: #666;
+    }
+
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 1.5em;
+      }
+
+      .container {
+        padding: 20px;
+      }
+    }
+
+    #cgu-banner.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #iaat-chatbot {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #iaat-chatbot.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    #iaat-chatbot > * {
+      transform: translateY(20px);
+      transition: transform 0.5s ease;
+    }
+
+    #iaat-chatbot.visible > * {
+      transform: translateY(0);
+    }
+
+    #cgu-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: #0073aa;
+      color: white;
+      padding-bottom: 20px;
+      text-align: center;
+      z-index: 9999;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #cgu-banner a {
+      color: #fff;
+      text-decoration: underline;
+    }
+
+    #acceptCGU {
+      transform: scale(1.5);
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    #cgu-banner label[for="acceptCGU"] {
+      color: white;
+      margin-left: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="content">
+    <header>
+      <div>
+        <img src="images/logo-inp2.png" alt="Logo INP" style="height: 60px;">
+      </div>
+      <p><img src="images/inscripote_toulouse.png" alt="Logo Inscripote" style="height: 100px;"></p>
+      <h1 style="margin: 0; text-align: center; flex: 1;">
+        Inscripote
+      </h1>
+      <p>Un service expérimental de Toulouse INP</p>
+    </header>
+
+    <div class="container">
+      <div class="section" id="cgu-content">
+        <h2>Conditions Générales d’Utilisation</h2>
+        <p>Le service Inscripote est déployé dans le cadre d’une expérimentation et est principalement destiné aux
+          futurs étudiants de Toulouse INP. Il a pour objectif d’assister les usagers dans leurs questions
+          liées au processus d’inscription.</p>
+        <p>L’utilisation de ce service suppose une attitude responsable : il ne doit pas être utilisé de manière
+          nuisible au bon fonctionnement du service, ni pour porter préjudice à des personnes ou entités.</p>
+        <p>En cas de problèmes techniques ou de contenu inapproprié, l’utilisateur s’engage à signaler ces incidents à
+          l’Université afin d’améliorer continuellement le service.</p>
+        <p>Veuillez ne pas partager cette initiative avec des tiers n’appartenant pas au périmètre initial de
+          l’expérimentation. Seuls les étudiants reliés à Toulouse INP peuvent obtenir des informations
+          pertinentes. Merci de toujours renseigner l'école qui vous intéresse dans vos échanges.</p>
+        <p>L’expérimentation peut être interrompue ou modifiée à tout moment. Le service peut être indisponible ou
+          évoluer en fonction des besoins et des retours.</p>
+        <p>Au plan technique, cette expérimentation est entièrement maîtrisée par l’Université de Strasbourg, qui héberge l’infrastructure dans son
+          propre datacenter. Ainsi, toutes les données traitées sont dans un datacenter souverain, et nous suivons une démarche de
+          sobriété énergétique pour limiter l’empreinte carbone de l’outil.</p>
+      </div>
+
+      <div class="section">
+        <h2>Collecte de données</h2>
+        <p>Le chatbot collecte des données techniques et anonymes.</p>
+        <p>Les données collectées de type statistiques d’utilisation seront communiquées aux seuls destinataires
+          suivants : administrateurs techniques du site, chefferie de projet et gouvernance de l’établissement.</p>
+        <p>Les requêtes faites au chatbot peuvent être monitorées sur un court terme afin de recenser le type de questions le plus fréquent.</p>
+      </div>
+
+      <div class="section">
+        <h2>Vos droits</h2>
+	<p>Le service « Inscripote » étant anonyme, il n’y a pas de traitement de données à caractère personnel permettant d’identifier directement ou indirectement une personne physique. À ce titre, aucune législation protectrice des données à caractère personnel ne s’applique. L’inapplicabilité du Règlement Général sur la Protection des Données « RGPD » ainsi que de la loi du 6 janvier 1978 modifiée dite « Informatique et Libertés » ne permet pas de faire naître de droit pour l’usager.</p>
+	<p>Pour toute question, vous pouvez contacter le délégué à la protection des données (DPD) via l'outil d'assistance en ligne ou par mail à l’adresse suivante : <a href="mailto:dpd@inp-toulouse.fr">dpd@inp-toulouse.fr</a></p>
+      </div>
+
+      <div class="section">
+        <h2>Fonctionnement de l’outil</h2>
+        <p>L’outil s’appuie sur la technologie RAG (Retrieval Augmented Generation), qui permet d’obtenir des réponses
+          adaptées aux procédures de l’INP.</p>
+        <p>Cependant, en raison de la nature probabiliste des modèles d’intelligence artificielle, des hallucinations
+          (réponses erronées ou non fiables) peuvent survenir. Il est donc important de vérifier les informations
+          fournies.</p>
+        <p>Inscripote ne peut bien évidemment pas remplacer l'expertise et les conseils des personnels des services de scolarité, il a pour vocation à pouvoir vous donner des informations générales. Chaque situation est spécifique et peut nécessiter un examen attentif. En cas de doutes il est indispensable que vous preniez attache auprès des services de scolarité compétents, selon votre école. Voir : <a href="https://www.inp-toulouse.fr/fr/contacts.html" target="_blank">Contacts Scolarité</a></p>
+      </div>
+      <div id="cgu-banner" class="hidden"> 
+        <p>En utilisant ce service, vous acceptez les <a href="#cgu-content">Conditions Générales d'Utilisation</a>.</p>
+        <input type="checkbox" id="acceptCGU">
+        <label for="acceptCGU">J'accepte les conditions d'utilisation</label>
+      </div>
+    </div>
+
+
+    <footer>
+      <p>© 2026 Toulouse INP | <a href="https://www.inp-toulouse.fr/fr/index.html" target="_blank">inp-toulouse.fr</a></p>
+    </footer>
+  </div>
+
+  <div id="iaat-chatbot">
+    <button class="cb-chat-toggle" aria-label="Ouvrir le chat">💬</button>
+    <div class="cb-chat-popup">
+      <header class="cb-chat-header">
+        <span>🤖 Inscripote</span>
+        <div class="cb-chat-header-buttons">
+          <button class="cb-clear-chat" aria-label="Effacer la conversation">⟳</button>
+          <button class="cb-close-chat" aria-label="Fermer le chat">×</button>
+        </div>
+      </header>
+      <main class="cb-chat-messages"></main>
+      <form class="cb-chat-form">
+        <textarea class="cb-chat-input" rows="1" placeholder="Pose une question..."
+          aria-label="Votre message"></textarea>
+        <button type="submit" class="cb-chat-send-button" aria-label="Envoyer le message">➤</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/@iaat/chatbot@1.0.5/dist/js/chatbot.min.js"></script>
+  <script>
+    window.chatbotInstance = new IaatChatbot('iaat-chatbot', {
+      proxyUrl: "{{ CHATBOT_PROXY_URL }}",
+      accessKey: "{{ CHATBOT_ACCESS_KEY }}",
+      openByDefault: "{{ CHATBOT_OPEN_BY_DEFAULT }}",
+      maxConversationLength: {{ CHATBOT_MAX_CONVERSATION_LENGTH }},
+      welcomeMessage: "{{ CHATBOT_WELCOME_MESSAGE }}",
+      stream: true
+    })
+  </script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const cguBanner = document.getElementById('cgu-banner');
+      const acceptCGU = document.getElementById('acceptCGU');
+      const iaatChatbot = document.getElementById('iaat-chatbot');
+
+      function setInitialState() {
+        if (localStorage.getItem('cguAccepted') === 'true') {
+          if (cguBanner) cguBanner.classList.add('hidden');
+          if (iaatChatbot) iaatChatbot.classList.add('visible');
+        } else {
+          if (cguBanner) cguBanner.classList.remove('hidden');
+        }
+      }
+
+      if (acceptCGU) {
+        acceptCGU.addEventListener('change', function () {
+          if (this.checked) {
+            localStorage.setItem('cguAccepted', 'true');
+            if (cguBanner) cguBanner.classList.add('hidden');
+            if (iaatChatbot) iaatChatbot.classList.add('visible');
+          }
+        });
+      }
+
+      setInitialState();
+    });
+  </script>
+</body>
+
+</html>
