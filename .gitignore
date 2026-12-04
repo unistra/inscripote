@@ -1,0 +1,36 @@
+.env
+__pycache__
+.venv/
+.vscode/
+dist/
+node_modules/
+
+logs/
+lancedb/
+lancedb_test/
+.npmrc
+documents/
+documents2/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+
+# Coverage
+coverage.xml
+.coverage
+
+
+# Streamlit agent skills (environment-specific symlinks)
+.agents/skills/developing-with-streamlit
+
+# swival
+
+.swival/
+
+# graphify
+
+graphify-out/

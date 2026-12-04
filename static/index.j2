@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8">
+  {% if PREVIEW %}
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://unpkg.com; img-src data:; font-src data:; form-action 'none'; base-uri 'none'{% if PREVIEW_SCROLL_HASH %}; script-src 'sha256-{{ PREVIEW_SCROLL_HASH }}'{% endif %}">
+  {% endif %}
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ BOT_NAME }} - {{ BOT_TAGLINE }}</title>
+  <meta name="description"
+    content="{{ BOT_NAME }} est un chatbot d'assistance expérimental basé sur l'intelligence artificielle générative et la technologie RAG.">
+  <meta name="keywords"
+    content="chatbot, assistant, RAG, LLM, intelligence artificielle, expérimentation">
+  {% if BOT_FAVICON %}
+  <link rel="icon" href="{{ BOT_FAVICON }}">
+  {% endif %}
+  <link rel="stylesheet" href="https://unpkg.com/@iaat/chatbot@1.0.5/dist/css/chatbot.min.css">
+  {% if not PREVIEW %}
+  {% for face in FONT_FACES %}
+  <link rel="preload" href="{{ face.url }}" as="font" type="font/ttf" crossorigin>
+  {% endfor %}
+  {% endif %}
+  <style>
+    {% for face in FONT_FACES %}
+    @font-face {
+      font-family: '{{ FONT_FAMILY }}';
+      src: url('{{ face.url }}') format('truetype');
+      font-weight: {{ face.weight }};
+      font-style: {{ face.style }};
+      font-display: swap;
+    }
+    {% endfor %}
+
+    :root {
+      --primary-color: {{ BOT_PRIMARY_COLOR }};
+      --primary-color-hover: color-mix(in srgb, var(--primary-color) 85%, black);
+      --primary-color-dark: color-mix(in srgb, var(--primary-color) 60%, black);
+      --user-message-bg: color-mix(in srgb, var(--primary-color) 12%, white);
+      --primary-color-tint: color-mix(in srgb, var(--primary-color) 6%, white);
+      --bot-message-bg: #f1f1f1;
+      --background-color: #ffffff;
+      --text-color: #333;
+      --border-color: #ccc;
+      --font-family: '{{ FONT_FAMILY }}', Arial, sans-serif;
+      --base-font-size: 1.30rem;
+      --border-radius-main: 15px;
+      --border-radius-message: 18px;
+      --shadow-popup: 0 5px 15px rgba(0,0,0,0.3);
+      --shadow-toggle: 0 4px 8px rgba(0,0,0,0.2);
+      --popup-width: 768px;
+    }
+
+    body {
+      font-family: var(--font-family);
+      font-size: 1.3em;
+      margin: 0;
+      padding: 0;
+      background-color: #f1f1f1;
+      color: #333;
+    }
+
+    header {
+      background-color: var(--primary-color);
+      color: white;
+      padding: 20px 40px;
+      text-align: center;
+      position: relative;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 2em;
+    }
+
+    header p {
+      margin-top: 5px;
+      font-size: 1em;
+    }
+
+    .logo {
+      display: flex;
+      justify-content: center;
+      margin: 20px 0;
+    }
+
+    .logo img {
+      max-width: 150px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 40px 20px;
+      background-color: white;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+    }
+
+    h2 {
+      color: var(--primary-color);
+      border-bottom: 2px solid var(--primary-color);
+      padding-bottom: 5px;
+      margin-top: 30px;
+    }
+
+    .section {
+      margin-bottom: 30px;
+    }
+
+    .section p {
+      margin: 10px 0;
+    }
+
+    .section ul {
+      padding-left: 20px;
+      margin: 10px 0;
+    }
+
+    .section ul li {
+      margin-bottom: 5px;
+    }
+
+    .section a {
+      color: var(--primary-color-dark);
+      text-decoration: none;
+    }
+
+    .section a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px;
+      background-color: #f1f1f1;
+      font-size: 0.9em;
+      color: #666;
+    }
+
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 1.5em;
+      }
+
+      .container {
+        padding: 20px;
+      }
+    }
+
+    .profile-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .5rem;
+      padding: .5rem .75rem;
+      border-bottom: 1px solid var(--border-color);
+      font-size: .875rem;
+    }
+
+    .profile-controls select {
+      max-width: 100%;
+      padding: .35rem .5rem;
+      font: inherit;
+      flex: 1;
+      min-width: 6rem;
+    }
+
+    .preview-chat {
+      pointer-events: none;
+      position: static !important;
+      margin: 20px auto;
+      max-width: min(94%, 640px);
+    }
+
+    .preview-chat .cb-chat-popup {
+      position: static !important;
+      width: 100% !important;
+      height: auto !important;
+      min-height: 12rem;
+    }
+
+    .preview-chat .cb-chat-toggle { display: none; }
+
+    #cgu-banner.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #iaat-chatbot {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #iaat-chatbot.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    #iaat-chatbot > * {
+      transform: translateY(20px);
+      transition: transform 0.5s ease;
+    }
+
+    #iaat-chatbot.visible > * {
+      transform: translateY(0);
+    }
+
+    #cgu-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: var(--primary-color);
+      color: white;
+      padding-bottom: 20px;
+      text-align: center;
+      z-index: 9999;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #cgu-banner a {
+      color: #fff;
+      text-decoration: underline;
+    }
+
+    #acceptCGU {
+      transform: scale(1.5);
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    #cgu-banner label[for="acceptCGU"] {
+      color: white;
+      margin-left: 10px;
+    }
+
+    #cgu-banner.preview-banner {
+      position: static;
+      border-radius: 8px;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+
+<body{% if PREVIEW_ANCHOR %} data-preview-anchor="{{ PREVIEW_ANCHOR }}"{% endif %}>
+
+  <div class="content">
+    <header>
+      {% if BOT_LOGO %}
+      <div>
+        <img src="{{ BOT_LOGO }}" alt="Logo {{ BOT_NAME }}"
+          style="height: {{ BOT_LOGO_HEIGHT }}px; max-width: 100%; object-fit: contain;">
+      </div>
+      {% endif %}
+      <h1 style="margin: 0; text-align: center; flex: 1;">
+        {{ HEADER_NAME }}
+      </h1>
+      <p>{{ HEADER_TAGLINE }}</p>
+    </header>
+
+    <div class="container" id="appearance-body">
+      {% if PUBLIC_PROFILES | length > 1 %}
+      <form method="get" class="profile-controls">
+        <label for="profile">Profil du chatbot</label>
+        <select id="profile" name="profile">
+          {% for profile in PUBLIC_PROFILES %}
+          <option value="{{ profile.id }}"{% if profile.id == PUBLIC_PROFILE_ID %} selected{% endif %}>{{ profile.label }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
+      {% for block in BODY_BLOCKS %}
+      <section class="section">
+        {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
+        {{ block.html }}
+      </section>
+      {% endfor %}
+      {% if TERMS %}
+      <section class="section" id="cgu-content">
+        <h2>{{ TERMS.title }}</h2>
+        {{ TERMS.html }}
+      </section>
+      <div id="cgu-banner" class="{{ 'preview-banner' if PREVIEW else 'hidden' }}">
+        <p>En utilisant ce service, vous acceptez les <a href="#cgu-content">Conditions Générales
+            d'Utilisation</a>.</p>
+        <input type="checkbox" id="acceptCGU" {% if PREVIEW %}disabled{% endif %}>
+        <label for="acceptCGU">J'accepte les conditions d'utilisation</label>
+      </div>
+      {% endif %}
+    </div>
+
+    <footer id="appearance-footer">
+      <p>© {{ PAGE_YEAR }}{% if BOT_INSTITUTION %} {{ BOT_INSTITUTION }}{% endif %}</p>
+      {% if FOOTER_NOTE %}<p>{{ FOOTER_NOTE }}</p>{% endif %}
+    </footer>
+  </div>
+
+  <div id="iaat-chatbot"{% if not TERMS or PREVIEW %} class="visible{% if PREVIEW %} preview-chat{% endif %}"{% endif %}>
+    <button class="cb-chat-toggle" aria-label="Ouvrir le chat">💬</button>
+    <div class="cb-chat-popup"{% if PREVIEW %} style="display: flex; visibility: visible; opacity: 1;"{% endif %}>
+      <header class="cb-chat-header">
+        <span>🤖 {{ BOT_NAME }}</span>
+        <div class="cb-chat-header-buttons">
+          <button class="cb-clear-chat" aria-label="Effacer la conversation">⟳</button>
+          <button class="cb-close-chat" aria-label="Fermer le chat">×</button>
+        </div>
+      </header>
+      <main class="cb-chat-messages">{% if PREVIEW %}<p>{{ CHATBOT_WELCOME_MESSAGE }}</p>{% endif %}</main>
+      <form class="cb-chat-form">
+        <textarea class="cb-chat-input" rows="1" placeholder="Pose une question..."
+          aria-label="Votre message"{% if PREVIEW %} disabled{% endif %}></textarea>
+        <button type="submit" class="cb-chat-send-button" aria-label="Envoyer le message"{% if PREVIEW %} disabled{% endif %}>➤</button>
+      </form>
+    </div>
+  </div>
+
+  {% if not PREVIEW %}
+  <script src="https://unpkg.com/@iaat/chatbot@1.0.5/dist/js/chatbot.min.js"></script>
+  <script>
+    const profileId = {{ PUBLIC_PROFILE_ID | tojson }};
+    const proxyUrl = new URL({{ CHATBOT_PROXY_URL | tojson }}, window.location.href);
+    proxyUrl.searchParams.set('type', profileId);
+    class PublicPageChatbot extends IaatChatbot {
+      getConversationStorageKey() {
+        return `chatbotConversation:public:${profileId}`;
+      }
+    }
+    const selectedFromUrl = new URLSearchParams(window.location.search).get('profile');
+    const profileSelect = document.getElementById('profile');
+    profileSelect?.addEventListener('change', () => profileSelect.form.requestSubmit());
+    window.chatbotInstance = new PublicPageChatbot('iaat-chatbot', {
+      proxyUrl: proxyUrl.toString(),
+      accessKey: {{ CHATBOT_ACCESS_KEY | tojson }},
+      openByDefault: selectedFromUrl === String(profileId) ? "true" : {{ CHATBOT_OPEN_BY_DEFAULT | tojson }},
+      maxConversationLength: {{ CHATBOT_MAX_CONVERSATION_LENGTH }},
+      welcomeMessage: {{ CHATBOT_WELCOME_MESSAGE | tojson }},
+      stream: true
+    });
+  </script>
+  {% if TERMS %}
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const cguBanner = document.getElementById('cgu-banner');
+      const acceptCGU = document.getElementById('acceptCGU');
+      const iaatChatbot = document.getElementById('iaat-chatbot');
+
+      const consentKey = {{ CONSENT_KEY | tojson }};
+
+      function setInitialState() {
+        if (localStorage.getItem(consentKey) === 'true') {
+          if (cguBanner) cguBanner.classList.add('hidden');
+          if (iaatChatbot) iaatChatbot.classList.add('visible');
+        } else {
+          if (cguBanner) cguBanner.classList.remove('hidden');
+        }
+      }
+
+      if (acceptCGU) {
+        acceptCGU.addEventListener('change', function () {
+          if (this.checked) {
+            localStorage.setItem(consentKey, 'true');
+            if (cguBanner) cguBanner.classList.add('hidden');
+            if (iaatChatbot) iaatChatbot.classList.add('visible');
+          }
+        });
+      }
+
+      setInitialState();
+    });
+  </script>
+  {% endif %}
+  {% endif %}
+  {% if PREVIEW_SCROLL_SCRIPT %}
+  <script>{{ PREVIEW_SCROLL_SCRIPT | safe }}</script>
+  {% endif %}
+</body>
+
+</html>

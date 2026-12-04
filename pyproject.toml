@@ -1,0 +1,33 @@
+[project]
+name = "inscripote"
+version = "2.1.0"
+description = "FastAPI backend proxy for the Inscripote chatbot"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi==0.133.0",
+    "uvicorn[standard]==0.52.4",
+    "httpx==0.28.1",
+    "python-dotenv==1.2.2",
+    "jinja2==3.1.6",
+    "agno==3.0.10",
+    "lancedb==0.39.0",
+    "pypdf==7.0.1",
+    "cohere==7.1.1",
+    "openai==3.16.2",
+    "python-multipart==0.0.31",
+    "markdown-it-py==4.2.0",
+    "pillow==13.0.0",
+    "streamlit==1.66.1",
+]
+
+[tool.ty.src]
+exclude = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest==9.0.3",
+    "ruff==0.12.2",
+    "ty==0.0.1a19",
+    "pytest-cov>=7.1.0",
+]

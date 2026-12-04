@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Démonstration des profils — {{ BOT_NAME }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/@iaat/chatbot@1.0.5/dist/css/chatbot.min.css">
+  <style>
+    body { font-family: sans-serif; margin: 2rem auto; max-width: 50rem; padding: 0 1rem; }
+    form.profile-controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+    select, button { padding: .5rem; }
+  </style>
+</head>
+<body>
+  <h1>Démonstration des profils</h1>
+  <p>Choisissez un profil actif, puis ouvrez le chat pour tester ses réponses.</p>
+  {% if DEMO_PROFILES %}
+  <form method="get" class="profile-controls">
+    <label for="profile">Profil actif</label>
+    <select id="profile" name="profile">
+      {% for profile in DEMO_PROFILES %}
+      <option value="{{ profile.id }}"{% if profile.id == DEMO_SELECTED_PROFILE %} selected{% endif %}>{{ profile.label }} (ID {{ profile.id }})</option>
+      {% endfor %}
+    </select>
+    <label for="stream">Réponse</label>
+    <select id="stream" name="stream">
+      <option value="true"{% if DEMO_STREAM %} selected{% endif %}>Streaming SSE</option>
+      <option value="false"{% if not DEMO_STREAM %} selected{% endif %}>JSON</option>
+    </select>
+    <button type="submit">Appliquer</button>
+  </form>
+  <p>Appliquer recharge la page avec les profils actifs et les paramètres sélectionnés.</p>
+
+  <div id="iaat-chatbot">
+    <button class="cb-chat-toggle" aria-label="Ouvrir le chat">💬</button>
+    <div class="cb-chat-popup">
+      <header class="cb-chat-header">
+        <span>{{ BOT_NAME }} — Profil {{ DEMO_SELECTED_PROFILE }}</span>
+        <div class="cb-chat-header-buttons">
+          <button class="cb-clear-chat" aria-label="Effacer la conversation">⟳</button>
+          <button class="cb-close-chat" aria-label="Fermer le chat">×</button>
+        </div>
+      </header>
+      <main class="cb-chat-messages"></main>
+      <form class="cb-chat-form">
+        <textarea class="cb-chat-input" rows="1" placeholder="Posez une question…" aria-label="Votre message"></textarea>
+        <button type="submit" class="cb-chat-send-button" aria-label="Envoyer le message">➤</button>
+      </form>
+    </div>
+  </div>
+  <script src="https://unpkg.com/@iaat/chatbot@1.0.5/dist/js/chatbot.min.js"></script>
+  <script>
+    const proxyUrl = new URL({{ CHATBOT_PROXY_URL | tojson }}, window.location.href);
+    proxyUrl.searchParams.set('type', document.getElementById('profile').value);
+    window.chatbotInstance = new IaatChatbot('iaat-chatbot', {
+      proxyUrl: proxyUrl.toString(),
+      accessKey: {{ CHATBOT_ACCESS_KEY | tojson }},
+      openByDefault: {{ CHATBOT_OPEN_BY_DEFAULT | tojson }},
+      maxConversationLength: {{ CHATBOT_MAX_CONVERSATION_LENGTH }},
+      welcomeMessage: {{ CHATBOT_WELCOME_MESSAGE | tojson }},
+      stream: {{ DEMO_STREAM | tojson }}
+    });
+  </script>
+  {% else %}
+  <p role="status">Aucun profil actif. Activez un profil depuis l’administration, puis rechargez cette page.</p>
+  {% endif %}
+</body>
+</html>

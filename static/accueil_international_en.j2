@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chatbot International Welcome e-desk - Experimental service of the University of Strasbourg</title>
+  <meta name="description" content="The International Welcome e-desk Chatbot is an AI assistant developed by the International Relations Office to answer the questions of international students and staff at the University of Strasbourg.">
+  <meta name="keywords" content="chatbot, unistra, strasbourg, university, international relations, mobility, international welcome, RAG, LLM, artificial intelligence, student">
+  <meta name="author" content="University of Strasbourg">
+  <link rel="icon" href="/images/uds_ico.ico" type="image/png">
+  <link rel="stylesheet" href="https://unpkg.com/@iaat/chatbot@1.0.5/dist/css/chatbot.min.css">
+  <link rel="preload" href="/fonts/UnistraA-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-Italic.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/UnistraA-BoldItalic.ttf" as="font" type="font/ttf" crossorigin>
+  <style>
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Regular.ttf') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Bold.ttf') format('truetype');
+      font-weight: bold;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-Italic.ttf') format('truetype');
+      font-weight: normal;
+      font-style: italic;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'UnistraA';
+      src: url('/fonts/UnistraA-BoldItalic.ttf') format('truetype');
+      font-weight: bold;
+      font-style: italic;
+      font-display: swap;
+    }
+
+    :root {
+      --primary: #567d7f;
+      --primary-dark: #45686a;
+      --primary-soft: #e9efef;
+      --bg: #f4f6f6;
+      --surface: #ffffff;
+      --text: #45686a;
+      --text-muted: #6a8587;
+      --border: #e4e9ea;
+      --shadow-card: 0 10px 30px rgba(15, 40, 42, 0.08);
+      --radius: 16px;
+      --primary-color: #567d7f;
+      --primary-color-hover: #45686a;
+      --user-message-bg: #e3ecec;
+      --bot-message-bg: #f1f1f1;
+      --background-color: #ffffff;
+      --text-color: #333;
+      --border-color: #ccc;
+      --font-family: 'UnistraA', Arial, sans-serif;
+      --base-font-size: 1.30rem;
+      --border-radius-main: 15px;
+      --border-radius-message: 18px;
+      --shadow-popup: 0 5px 15px rgba(0,0,0,0.3);
+      --shadow-toggle: 0 4px 8px rgba(0,0,0,0.2);
+      --popup-width: 768px;
+    }
+
+    body {
+      font-family: 'UnistraA', Arial, sans-serif;
+      font-size: 1rem;
+      line-height: 1.7;
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+    }
+
+    a:focus-visible,
+    button:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    header {
+      position: relative;
+      isolation: isolate;
+      background: linear-gradient(135deg, #f4f8f8, #e4eded);
+      color: var(--primary-dark);
+      padding: 16px 40px 34px;
+      overflow: hidden;
+      box-shadow: 0 6px 20px rgba(15, 40, 42, 0.06);
+    }
+
+    .header-top,
+    .header-hero {
+      position: relative;
+      z-index: 1;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+
+    .header-top-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .header-logo {
+      height: 44px;
+    }
+
+    .lang-switch {
+      display: inline-block;
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--primary-dark);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary);
+      border-radius: 999px;
+      text-decoration: none;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .lang-switch:hover {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .header-hero {
+      display: block;
+      max-width: 620px;
+    }
+
+    .header-mascot {
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 92%;
+      max-height: 240px;
+      mix-blend-mode: multiply;
+      opacity: 0.9;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .header-text {
+      text-align: left;
+    }
+
+    .header-text h1 {
+      margin: 0 0 10px;
+      font-size: clamp(1.8rem, 3.2vw, 2.3rem);
+      line-height: 1.12;
+      letter-spacing: -0.015em;
+      color: var(--primary-dark);
+    }
+
+    .header-text p {
+      margin: 0 0 18px;
+      font-size: 1.06rem;
+      color: var(--primary);
+    }
+
+    .hero-cta {
+      display: inline-block;
+      background: var(--primary);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(86, 125, 127, 0.35);
+      transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .hero-cta:hover {
+      background: var(--primary-dark);
+      transform: translateY(-2px);
+      box-shadow: 0 10px 22px rgba(86, 125, 127, 0.45);
+    }
+
+    .header-badge {
+      height: 56px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 44px 40px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-card);
+    }
+
+    h2 {
+      color: #2f4a4c;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-top: 30px;
+      padding-left: 14px;
+      border-left: 4px solid var(--primary);
+    }
+
+    .section:first-child h2 {
+      margin-top: 0;
+    }
+
+    .section {
+      margin-bottom: 34px;
+    }
+
+    .section p {
+      margin: 12px 0;
+      max-width: 70ch;
+    }
+
+    .section ul {
+      padding-left: 20px;
+      margin: 12px 0;
+    }
+
+    .section ul li {
+      margin-bottom: 6px;
+    }
+
+    .section a {
+      color: var(--primary-dark);
+      text-decoration: none;
+      font-weight: 600;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .section a:hover {
+      color: var(--primary);
+      border-bottom-color: currentColor;
+    }
+
+    footer {
+      text-align: center;
+      padding: 24px 20px;
+      background-color: var(--surface);
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+    }
+
+    footer a {
+      color: var(--primary);
+    }
+
+    @media (max-width: 720px) {
+      header {
+        padding: 14px 20px 28px;
+      }
+
+      .header-logo {
+        height: 36px;
+      }
+
+      .header-mascot {
+        height: 62%;
+        max-height: 130px;
+        opacity: 0.5;
+      }
+
+      .header-text h1 {
+        font-size: 1.7rem;
+      }
+
+      .header-badge {
+        height: 44px;
+      }
+
+      .container {
+        padding: 28px 22px;
+      }
+    }
+
+    #cgu-banner.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #iaat-chatbot {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #iaat-chatbot.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    #iaat-chatbot > * {
+      transform: translateY(20px);
+      transition: transform 0.5s ease;
+    }
+
+    #iaat-chatbot.visible > * {
+      transform: translateY(0);
+    }
+
+    #cgu-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: #567d7f;
+      color: white;
+      padding-bottom: 20px;
+      text-align: center;
+      z-index: 9999;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    #cgu-banner a {
+      color: #fff;
+      text-decoration: underline;
+    }
+
+    #acceptCGU {
+      transform: scale(1.5);
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    #cgu-banner label[for="acceptCGU"] {
+      color: white;
+      margin-left: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="content">
+    <header>
+      <img class="header-mascot" src="images/Perso_03_Accueil-Universite_01.png" alt="Chatbot International Welcome e-desk mascot">
+      <div class="header-top">
+        <img class="header-logo" src="images/logo_unistra.png" alt="Unistra Logo">
+        <div class="header-top-right">
+          <img class="header-badge" src="images/Logo_CampusF_Label_Bienv_3Etoil.png" alt="Campus France Welcome 3-star Label">
+          <a class="lang-switch" href="/accueil_international" title="Français">FR - Français</a>
+        </div>
+      </div>
+      <div class="header-hero">
+        <div class="header-text">
+          <h1>Chatbot International Welcome e-desk</h1>
+          <p>An experimental service from the International Relations Office of the University of Strasbourg</p>
+          <button class="hero-cta" type="button">Open the chat</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+      <div class="section" id="cgu-content">
+        <h2>General Terms of Use</h2>
+        <p>The Chatbot International Welcome e-desk is deployed as part of an experimental initiative and is
+          primarily intended for international students and staff of the University of Strasbourg. Its purpose
+          is to support users with questions related to their international mobility and their arrival and settling in.</p>
+        <p>Use of this service requires a responsible approach: it must not be used in a way that disrupts the
+          service, nor to harm any person or organization.</p>
+        <p>In the event of technical issues or inappropriate content, users agree to report these
+          incidents to the University so that the service can be continuously improved.</p>
+        <p>Please do not share this initiative with third parties outside the initial scope of the
+          experiment. Only international students and staff affiliated with the University of Strasbourg can
+          obtain relevant information.</p>
+        <p>This experiment is fully controlled by the University, which hosts the infrastructure in its own
+          datacenter. As a result, all data processed remains local, and we follow an energy-conscious approach
+          to limit the tool's carbon footprint.</p>
+        <p>The experiment may be interrupted or modified at any time. The service may be unavailable or evolve
+          depending on needs and feedback.</p>
+      </div>
+
+      <div class="section">
+        <h2>Data Collection</h2>
+        <p>The chatbot collects technical and anonymous data.</p>
+        <p>The collected usage statistics will be shared only with the following recipients: technical
+          administrators of the site, project leadership, and the University's governing bodies.</p>
+        <p>Queries made to the chatbot may be monitored on a short-term basis to identify the most frequent types of questions.</p>
+      </div>
+
+      <div class="section">
+        <h2>Your Rights</h2>
+	<p>As the "Chatbot International Welcome e-desk" service is anonymous, no personal data is processed that would allow the direct or indirect identification of a natural person. As such, no personal data protection legislation applies. The inapplicability of the General Data Protection Regulation "GDPR" as well as the amended French Data Protection Act of 6 January 1978 (Loi Informatique et Libertés) does not give rise to any rights for users.</p>
+	<p>For any question, you can contact the Data Protection Officer (DPO) via the helpdesk <a href="https://support.unistra.fr/">support.unistra.fr</a> or by email at the following address: <a href="mailto:dpo@unistra.fr">dpo@unistra.fr</a></p>
+      </div>
+
+      <div class="section">
+        <h2>How the Tool Works</h2>
+        <p>The tool relies on RAG (Retrieval-Augmented Generation) technology, which allows it to provide
+          answers tailored to the University's procedures.</p>
+        <p>However, due to the probabilistic nature of artificial intelligence models, hallucinations
+          (incorrect or unreliable answers) can occur. It is therefore important to verify the information
+          provided.</p>
+        <p>Of course, the chatbot cannot replace the expertise and advice of the International Relations Office staff; it is intended to provide you with general information. Each situation is specific and may require careful review. In case of doubt, it is essential that you contact the International Relations Office.</p>
+      </div>
+      <div id="cgu-banner" class="hidden">
+        <p>By using this service, you accept the <a href="#cgu-content">General Terms of Use</a>.</p>
+        <input type="checkbox" id="acceptCGU">
+        <label for="acceptCGU">I accept the terms of use</label>
+      </div>
+    </div>
+
+
+    <footer>
+      <p>© 2025 University of Strasbourg | <a href="https://www.unistra.fr" target="_blank">unistra.fr</a> | <a
+          href="mailto:dri-contact@unistra.fr">dri-contact@unistra.fr</a></p>
+    </footer>
+  </div>
+
+  <div id="iaat-chatbot">
+    <button class="cb-chat-toggle" aria-label="Open the chat">💬</button>
+    <div class="cb-chat-popup">
+      <header class="cb-chat-header">
+        <span>🤖 Chatbot International Welcome e-desk</span>
+        <div class="cb-chat-header-buttons">
+          <button class="cb-clear-chat" aria-label="Clear the conversation">⟳</button>
+          <button class="cb-close-chat" aria-label="Close the chat">×</button>
+        </div>
+      </header>
+      <main class="cb-chat-messages"></main>
+      <form class="cb-chat-form">
+        <textarea class="cb-chat-input" rows="1" placeholder="Ask a question..."
+          aria-label="Your message"></textarea>
+        <button type="submit" class="cb-chat-send-button" aria-label="Send the message">➤</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/@iaat/chatbot@1.0.5/dist/js/chatbot.min.js"></script>
+  <script>
+    window.chatbotInstance = new IaatChatbot('iaat-chatbot', {
+      proxyUrl: "{{ CHATBOT_PROXY_URL }}",
+      accessKey: "{{ CHATBOT_ACCESS_KEY }}",
+      openByDefault: "{{ CHATBOT_OPEN_BY_DEFAULT }}",
+      maxConversationLength: {{ CHATBOT_MAX_CONVERSATION_LENGTH }},
+      welcomeMessage: "{{ CHATBOT_WELCOME_MESSAGE }}",
+      stream: true
+    })
+  </script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const cguBanner = document.getElementById('cgu-banner');
+      const acceptCGU = document.getElementById('acceptCGU');
+      const iaatChatbot = document.getElementById('iaat-chatbot');
+
+      const heroCta = document.querySelector('.hero-cta');
+      if (heroCta) {
+        heroCta.addEventListener('click', function () {
+          const toggle = document.querySelector('.cb-chat-toggle');
+          if (toggle) toggle.click();
+        });
+      }
+
+      function setInitialState() {
+        if (localStorage.getItem('cguAccepted') === 'true') {
+          if (cguBanner) cguBanner.classList.add('hidden');
+          if (iaatChatbot) iaatChatbot.classList.add('visible');
+        } else {
+          if (cguBanner) cguBanner.classList.remove('hidden');
+        }
+      }
+
+      if (acceptCGU) {
+        acceptCGU.addEventListener('change', function () {
+          if (this.checked) {
+            localStorage.setItem('cguAccepted', 'true');
+            if (cguBanner) cguBanner.classList.add('hidden');
+            if (iaatChatbot) iaatChatbot.classList.add('visible');
+          }
+        });
+      }
+
+      setInitialState();
+    });
+  </script>
+</body>
+
+</html>
