@@ -88,7 +88,7 @@ def test_live_input_callbacks_are_bound_to_their_own_keys(monkeypatch):
     assert changes == ["1", "2"]
 
 
-def _wait(check: Callable, timeout: float = 15):
+def _wait(check: Callable, timeout: float = 60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:

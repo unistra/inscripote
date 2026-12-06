@@ -1,5 +1,7 @@
 # Inscripote
 
+[![CI](https://github.com/unistra/inscripote/actions/workflows/ci.yml/badge.svg)](https://github.com/unistra/inscripote/actions/workflows/ci.yml)
+
 ![Capture d'écran du Chatbot](screenshot.png)
 
 Backend FastAPI (Python) pour le chatbot Inscripote. Sert de proxy sécurisé pour protéger la clé API LLM, sert les pages HTML qui intègrent le chatbot, et fournit une interface d'administration Streamlit pour la gestion RAG et les logs.
@@ -68,6 +70,8 @@ uv run ruff check .             # Lint
 uv run ruff format .            # Format
 uv run ty check .                                       # Type check
 ```
+
+Ces vérifications sont exécutées automatiquement en CI (GitHub Actions, workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) sur chaque pull request et chaque push vers `master` ou `develop` : un job `lint` (ruff + ty) et un job `test` (pytest avec rapport de couverture `coverage.xml` en artifact).
 
 ## API admin
 
