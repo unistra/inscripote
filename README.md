@@ -1,6 +1,7 @@
 # Inscripote
 
 [![CI](https://github.com/unistra/inscripote/actions/workflows/ci.yml/badge.svg)](https://github.com/unistra/inscripote/actions/workflows/ci.yml)
+[![coverage](https://unistra.github.io/inscripote/coverage-badge.svg)](https://github.com/unistra/inscripote/actions/workflows/ci.yml)
 
 ![Capture d'écran du Chatbot](screenshot.png)
 
