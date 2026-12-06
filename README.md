@@ -71,7 +71,7 @@ uv run ruff format .            # Format
 uv run ty check .                                       # Type check
 ```
 
-Ces vérifications sont exécutées automatiquement en CI (GitHub Actions, workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) sur chaque pull request et chaque push vers `master` : un job `lint` (ruff + ty) et un job `test` (pytest avec rapport de couverture `coverage.xml` en artifact).
+Ces vérifications sont exécutées automatiquement en CI (GitHub Actions, workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) sur chaque pull request et chaque push vers `master` ou `develop` : un job `lint` (ruff + ty) et un job `test` (pytest avec rapport de couverture `coverage.xml` en artifact).
 
 ## API admin
 
