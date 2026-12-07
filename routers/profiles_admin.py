@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-import config_store
+from db import config_store
 from admin_auth import require_admin
 from routers.config_common import ConfigRoute, storage_errors
 

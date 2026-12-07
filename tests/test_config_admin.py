@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import StrictStr
 
-import config_store
+from db import config_store
 from main import app
 from routers.config_admin import config_admin_router
 

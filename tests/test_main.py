@@ -14,7 +14,7 @@ import anyio
 import pytest
 from jinja2 import Template
 
-import config_store
+from db import config_store
 from profile_resolver import resolve_chat_profile
 
 os.environ["RAG_MODE"] = "false"  # hermetique: pas de preload RAG au import de main

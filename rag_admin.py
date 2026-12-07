@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-import config_store
+from db import config_store
 import rag_index
 from rag_contexts import ContextUnavailableError as ContextUnavailableError
 from rag_contexts import context_id, resolve_profile_context

@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config_store as store
+from db import config_store as store
 import rag_admin
 import rag_index
 from profile_resolver import resolve_chat_profile

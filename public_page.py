@@ -16,7 +16,7 @@ from markupsafe import Markup
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from config_store import Profile
+from db.config_store import Profile
 
 STATIC = Path(__file__).parent / "static"
 IMAGE_LIMIT = 1024 * 1024

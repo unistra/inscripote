@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 import rag
 import rag_admin
 import rag_index
-import config_store
+from db import config_store
 import main
 from core import chat_logs
 from main import app

@@ -10,7 +10,7 @@ import dotenv
 import pytest
 from fastapi.testclient import TestClient
 
-import config_store
+from db import config_store
 
 
 @pytest.mark.parametrize("rag_enabled", [False, True])
@@ -173,7 +173,7 @@ from dataclasses import asdict
 import dotenv
 dotenv.load_dotenv = lambda: False
 import main
-import config_store
+from db import config_store
 
 if os.environ.get('CREATE_PROFILE'):
     config_store.update_configs({'MODEL': 'saved-primary', 'MODEL_2': 'saved-secondary'})

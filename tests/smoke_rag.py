@@ -155,7 +155,7 @@ os.environ.update(
     }
 )
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import config_store  # noqa: E402
+from db import config_store  # noqa: E402
 
 config_store.initialize_database()
 config_store.save_profile_reranker(1, (True, None, None, None))

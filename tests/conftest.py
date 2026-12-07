@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-import config_store
+from db import config_store
 
 # Dummy values so `main` imports without a .env file (CI has none).
 os.environ.setdefault("API_KEY", "test-api-key")

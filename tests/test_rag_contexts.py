@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config_store as store
+from db import config_store as store
 import main
 import rag
 import rag_admin

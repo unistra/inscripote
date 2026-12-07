@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from datetime import datetime
 from pathlib import Path
 
-import config_store
+from db import config_store
 
 # Load environment variables from .env file BEFORE importing application
 # modules that read environment variables at import time (rag_index, rag).

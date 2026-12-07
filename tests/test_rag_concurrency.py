@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-import config_store
+from db import config_store
 import rag
 import rag_admin
 import rag_index

@@ -5,7 +5,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictStr
 
-import config_store
+from db import config_store
 from admin_auth import require_admin
 from routers.config_common import ConfigRoute, storage_errors
 

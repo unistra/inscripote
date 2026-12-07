@@ -3716,7 +3716,7 @@ def test_no_active_profiles_stops_chat_calls(chatbot_page, profile_data):
 def test_ui_profile_workflow_with_real_fastapi_and_temporary_sqlite(
     config_db, monkeypatch
 ):
-    import config_store
+    from db import config_store
     import main
     from fastapi.testclient import TestClient
 
@@ -4532,7 +4532,7 @@ def test_fresh_secondary_prompt_is_visible_and_persistent_in_configuration(
     from dataclasses import asdict
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    import config_store
+    from db import config_store
     from routers.profiles_admin import profiles_admin_router
 
     monkeypatch.setenv("CONFIG_DB_PATH", str(tmp_path / "fresh-ui.sqlite3"))
@@ -5078,7 +5078,7 @@ def test_documents_automatically_save_own_corpus(
 def test_documents_auto_save_persists_in_sqlite_after_new_session(
     config_db, monkeypatch, target_owner, lost_response
 ):
-    import config_store
+    from db import config_store
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from routers.profiles_admin import profiles_admin_router

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-import config_store as store
+from db import config_store as store
 
 
 @pytest.fixture(autouse=True)

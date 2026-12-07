@@ -11,7 +11,7 @@ from agno.knowledge.knowledge import Knowledge
 from agno.models.message import Message
 from agno.models.openai import OpenAIChat
 
-import config_store
+from db import config_store
 import rag_index
 from utils.async_workers import run_blocking
 from profile_resolver import resolve_chat_profile

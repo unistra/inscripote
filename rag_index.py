@@ -30,8 +30,8 @@ from pydantic import HttpUrl
 import lancedb
 import yaml
 
-import config_store
-from config_store import EmbeddingSettings
+from db import config_store
+from db.config_store import EmbeddingSettings
 from rag_contexts import ContextUnavailableError, context_id
 from utils.async_workers import run_blocking
 

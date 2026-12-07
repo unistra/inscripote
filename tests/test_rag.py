@@ -8,7 +8,7 @@ import pytest
 
 import rag
 import rag_index
-import config_store
+from db import config_store
 from rag import (
     _build_profile_no_index,
     _chat_base_url,

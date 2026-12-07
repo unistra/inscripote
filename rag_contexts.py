@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-import config_store
+from db import config_store
 
 
 class ContextUnavailableError(RuntimeError):

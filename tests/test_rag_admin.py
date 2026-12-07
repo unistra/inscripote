@@ -2,7 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import sqlite3
-import config_store
+from db import config_store
 from io import BytesIO
 
 import pytest

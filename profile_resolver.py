@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-import config_store
+from db import config_store
 
 
 @dataclass(frozen=True)
