@@ -11,10 +11,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from db import config_store as store
-import rag_admin
-import rag_index
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
 from profile_resolver import resolve_chat_profile
-from rag_contexts import resolve_profile_context
+from core.rag.contexts import resolve_profile_context
 from routers.profiles_admin import profiles_admin_router
 from routers.rag_admin import admin_rag_router
 
@@ -574,7 +574,7 @@ def test_startup_isolates_interrupted_copy_collision(corpora_api, monkeypatch):
     import uuid
 
     import main
-    import rag
+    from core.rag import search as rag
 
     store.update_profile(2, {"rag_context_profile_id": 2})
     destination = _documents(1)
@@ -807,7 +807,7 @@ def test_empty_bootstrap_never_creates_index(corpora_api):
 def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
     corpora_api, monkeypatch
 ):
-    import rag
+    from core.rag import search as rag
     from unittest.mock import Mock
 
     source = _documents(1)
@@ -881,7 +881,7 @@ def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
 
 
 def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monkeypatch):
-    import rag
+    from core.rag import search as rag
     from unittest.mock import Mock
 
     monkeypatch.setattr(rag, "_profiles", {})

@@ -32,8 +32,8 @@ import yaml
 
 from db import config_store
 from db.config_store import EmbeddingSettings
-from rag_contexts import ContextUnavailableError, context_id
-from utils.async_workers import run_blocking
+from core.rag.contexts import ContextUnavailableError, context_id
+from core.async_workers import run_blocking
 
 API_KEY = os.getenv("API_KEY")
 API_BASE = os.getenv("API_BASE", "").strip()

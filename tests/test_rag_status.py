@@ -3,8 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import rag_admin
-import rag_index
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
 
 
 @pytest.mark.parametrize(

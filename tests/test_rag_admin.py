@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import rag_admin
+from core.rag import admin as rag_admin
 from main import app
 from routers.rag_admin import admin_rag_router
 

@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import lancedb
 import pytest
 
-import rag
-import rag_index
+from core.rag import search as rag
+from core.rag import index as rag_index
 from db import config_store
-from rag import (
+from core.rag.search import (
     _build_profile_no_index,
     _chat_base_url,
     _rewrite_query,

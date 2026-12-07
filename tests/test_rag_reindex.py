@@ -22,9 +22,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import rag
-import rag_admin
-import rag_index
+from core.rag import search as rag
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
 from db import config_store
 import main
 from core import chat_logs
@@ -737,7 +737,7 @@ def test_real_rag_active_table_switch(local_rag, tmp_path):
 def test_real_dynamic_rag_shares_documents_and_reindexes_one_context(
     local_rag, monkeypatch
 ):
-    from rag_contexts import resolve_profile_context
+    from core.rag.contexts import resolve_profile_context
 
     docs1, docs2, requests = local_rag
     monkeypatch.setenv("MAX_PROFILES", "4")
@@ -2129,7 +2129,7 @@ def test_reindex_no_cleanup_during_ingestion(tmp_path, monkeypatch):
 @pytest.mark.parametrize("task_fails", [False, True], ids=["success", "failure"])
 def test_shutdown_waits_for_reindex_tasks(monkeypatch, caplog, task_fails):
     monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag_admin", rag_admin, raising=False)
+    monkeypatch.setattr(main, "admin", rag_admin, raising=False)
     monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
     error = RuntimeError("simulated reindex failure")
 
@@ -3096,7 +3096,7 @@ def _multiproc_pending_deletes_worker(lancedb_path: str, table_name: str) -> Non
     import os as _os
 
     _os.environ["LANCEDB_PATH"] = lancedb_path
-    import rag_index as _rag_index
+    from core.rag import index as _rag_index
 
     _rag_index.LANCEDB_PATH = lancedb_path
     _rag_index._schedule_table_deletion(table_name)

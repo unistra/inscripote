@@ -9,9 +9,9 @@ import pytest
 from fastapi import FastAPI
 
 from db import config_store
-import rag
-import rag_admin
-import rag_index
+from core.rag import search as rag
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
 from routers.rag_admin import admin_rag_router
 
 

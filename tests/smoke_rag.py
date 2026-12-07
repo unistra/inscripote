@@ -160,8 +160,8 @@ from db import config_store  # noqa: E402
 config_store.initialize_database()
 config_store.save_profile_reranker(1, (True, None, None, None))
 
-import rag  # noqa: E402
-import rag_index  # noqa: E402
+from core.rag import search as rag  # noqa: E402
+from core.rag import index as rag_index  # noqa: E402
 
 rag_index.bootstrap_if_needed("1", os.environ["RAG_DOCS_DIR"])
 rag.get_agent("1")

@@ -1034,7 +1034,7 @@ def _mock_llm_answer(content):
 
 
 def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
-    import rag
+    from core.rag import search as rag
 
     monkeypatch.setenv("LOG_DIR", str(tmp_path))
     monkeypatch.setattr(main.chat_settings, "rag_mode", True)
@@ -1353,8 +1353,8 @@ def test_chat_refuses_inconsistent_activation_policy(monkeypatch, policy):
 def test_dynamic_profile_rag_uses_shared_corpus_and_own_settings(
     monkeypatch, tmp_path, strict_llm_transport, stream, source_id, context_id
 ):
-    import rag
-    import rag_index
+    from core.rag import search as rag
+    from core.rag import index as rag_index
 
     monkeypatch.setenv("MAX_PROFILES", "3")
     monkeypatch.setenv(
@@ -1446,8 +1446,8 @@ def test_dynamic_profile_rag_uses_shared_corpus_and_own_settings(
 def test_dynamic_profile_cannot_silently_fall_back_to_another_rag_corpus(
     monkeypatch, tmp_path, context_id, stream
 ):
-    import rag
-    import rag_index
+    from core.rag import search as rag
+    from core.rag import index as rag_index
 
     monkeypatch.setenv("MAX_PROFILES", "3")
     monkeypatch.setenv("RAG_DOCS_DIR_2", str(tmp_path / "docs2"))
@@ -1533,8 +1533,8 @@ def test_chat_supports_active_nonconsecutive_ids(monkeypatch, strict_llm_transpo
 def test_dynamic_profile_keeps_one_snapshot_through_inflight_changes(
     monkeypatch, strict_llm_transport, stream
 ):
-    import rag
-    import rag_index
+    from core.rag import search as rag
+    from core.rag import index as rag_index
 
     monkeypatch.setenv("MAX_PROFILES", "3")
     monkeypatch.setattr(main.chat_settings, "rag_mode", True)
@@ -1608,8 +1608,8 @@ def test_dynamic_profile_keeps_one_snapshot_through_inflight_changes(
 def test_second_rag_profile_uses_effective_model(
     tmp_path, monkeypatch, secondary_model, stream, model_type, corpus_paths
 ):
-    import rag
-    import rag_index
+    from core.rag import search as rag
+    from core.rag import index as rag_index
 
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(tmp_path / "indexes"))
     rag_index._write_index_json(
@@ -1702,7 +1702,7 @@ def test_second_rag_profile_uses_effective_model(
 
 
 def test_chat_proxy_preserves_config_snapshot_during_rag(monkeypatch):
-    import rag
+    from core.rag import search as rag
 
     config_store.update_config("MODEL", "model-v1")
     config_store.update_config("RAG_SYSTEM_PROMPT", "prompt-v1")
@@ -1746,8 +1746,8 @@ def test_config_api_updates_chat_without_restart(
     monkeypatch.setenv("ADMIN_API_TOKEN", "configuration-admin-token")
     monkeypatch.setattr(main.chat_settings, "rag_mode", rag_enabled)
     if rag_enabled:
-        import rag
-        import rag_index
+        from core.rag import search as rag
+        from core.rag import index as rag_index
 
         monkeypatch.setattr(
             rag_index,

@@ -9,11 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from db import config_store
-import rag_index
-from rag_contexts import ContextUnavailableError as ContextUnavailableError
-from rag_contexts import context_id, resolve_profile_context
+from core.rag import index
+from core.rag.contexts import ContextUnavailableError as ContextUnavailableError
+from core.rag.contexts import context_id, resolve_profile_context
 from utils.settings import upload_limit_mb
-from utils.async_workers import run_blocking
+from core.async_workers import run_blocking
 
 ALLOWED_EXTENSIONS = {".txt", ".md", ".rst", ".pdf", ".docx", ".xlsx", ".xls"}
 MAX_UPLOAD_SIZE_MB = upload_limit_mb()
@@ -82,7 +82,7 @@ def _resolve_context(
 ):
     try:
         context = resolve_profile_context(
-            profil, rag_docs_dir, rag_docs_dir_2, rag_index.LANCEDB_PATH, own=own
+            profil, rag_docs_dir, rag_docs_dir_2, index.LANCEDB_PATH, own=own
         )
     except (KeyError, ValueError) as error:
         raise NotFoundError("Unknown profile.") from error
@@ -400,13 +400,13 @@ def _corpus_lock(docs_dir: Path) -> threading.Lock:
 
 
 def _status_file_path(profil: str) -> Path:
-    return Path(rag_index.LANCEDB_PATH) / f"reindex_status_{context_id(profil)}.json"
+    return Path(index.LANCEDB_PATH) / f"reindex_status_{context_id(profil)}.json"
 
 
 def _read_status(profil: str) -> dict:
     try:
-        return rag_index.read_reindex_status(context_id(profil))
-    except rag_index.CorruptReindexStatusError as error:
+        return index.read_reindex_status(context_id(profil))
+    except index.CorruptReindexStatusError as error:
         logging.error("[RAG] %s", error)
         return {
             "status": "FAILED",
@@ -548,13 +548,13 @@ async def _run_reindex(
     def _ingest():
         try:
             if embedding_model is None:
-                detected = rag_index.build_index(table_name, docs_dir)
+                detected = index.build_index(table_name, docs_dir)
             else:
-                detected = rag_index.build_index(
+                detected = index.build_index(
                     table_name, docs_dir, embedding_model=embedding_model
                 )
-            rag_index.validate_new_table(table_name, docs_dir)
-            fingerprint = rag_index.corpus_fingerprint(docs_dir)
+            index.validate_new_table(table_name, docs_dir)
+            fingerprint = index.corpus_fingerprint(docs_dir)
             if fingerprint is None:
                 raise RuntimeError(
                     "Documents changed while computing the index fingerprint."
@@ -571,13 +571,13 @@ async def _run_reindex(
         status = await run_blocking(_read_status, profil)
         status["pending_fingerprint"] = fingerprint
         await run_blocking(_write_status, profil, status)
-        await rag_index.update_pointer(profil, table_name)
+        await index.update_pointer(profil, table_name)
         await run_blocking(record_index_success, profil, table_name, fingerprint)
         logging.info(
             f"[RAG] Reindex profile {profil}: SUCCESS, active table -> {table_name}"
         )
         try:
-            await run_blocking(rag_index.cleanup_old_tables, profil)
+            await run_blocking(index.cleanup_old_tables, profil)
         except asyncio.CancelledError:
             # Keep the published success without starting new work on shutdown.
             return
@@ -594,8 +594,8 @@ async def _run_reindex(
         )
         await run_blocking(ingestion_done.wait)
         try:
-            active_table = await run_blocking(rag_index.get_active_table, profil)
-        except (rag_index.NoPointerEntryError, RuntimeError):
+            active_table = await run_blocking(index.get_active_table, profil)
+        except (index.NoPointerEntryError, RuntimeError):
             active_table = None
         if active_table == table_name:
             published = await run_blocking(_read_status, profil)
@@ -645,7 +645,7 @@ async def _run_reindex(
                 "new_table": table_name,
                 **(
                     {"error_code": "embedding_detection_failed"}
-                    if isinstance(e, rag_index.EmbeddingDetectionError)
+                    if isinstance(e, index.EmbeddingDetectionError)
                     else {}
                 ),
             },
@@ -661,9 +661,9 @@ async def _delayed_pending_deletions() -> None:
     while True:
         await asyncio.sleep(60)
         try:
-            await asyncio.to_thread(rag_index.process_pending_deletions)
+            await asyncio.to_thread(index.process_pending_deletions)
             if not await run_blocking(
-                rag_index._load_pending_deletes,
+                index._load_pending_deletes,
             ):
                 return
         except Exception as e:
@@ -677,19 +677,19 @@ async def _cleanup_temp_table(profil: str, table_name: str) -> None:
 def _cleanup_temp_table_sync(profil: str, table_name: str) -> None:
     """Supprime la table temporaire uniquement si elle n'est pas la table active."""
     try:
-        active_table = rag_index.get_active_table(profil)
+        active_table = index.get_active_table(profil)
         if table_name != active_table:
-            rag_index.drop_table(table_name)
-    except rag_index.NoPointerEntryError:
+            index.drop_table(table_name)
+    except index.NoPointerEntryError:
         # A first failed index has no pointer; protect every published table and reader.
-        with rag_index.table_selection():
-            active = rag_index._active_tables()
+        with index.table_selection():
+            active = index._active_tables()
             if (
                 active is not None
                 and table_name not in active
-                and not rag_index.is_table_in_use(table_name)
+                and not index.is_table_in_use(table_name)
             ):
-                rag_index.drop_table(table_name)
+                index.drop_table(table_name)
     except RuntimeError:
         # An unreadable pointer cannot establish that deletion is safe.
         pass
@@ -721,7 +721,7 @@ def recover_orphaned_status(profil: str) -> None:
     status_file = _status_file_path(profil)
     if not status_file.exists():
         return
-    status = rag_index.read_reindex_status(context_id(profil))
+    status = index.read_reindex_status(context_id(profil))
     try:
         if _recover_copy(profil, status):
             return
@@ -742,8 +742,8 @@ def recover_orphaned_status(profil: str) -> None:
         return
     new_table = status.get("new_table", "")
     try:
-        active_table = rag_index.get_active_table(profil)
-    except rag_index.NoPointerEntryError:
+        active_table = index.get_active_table(profil)
+    except index.NoPointerEntryError:
         active_table = None
     pending_fingerprint = status.pop("pending_fingerprint", None)
     if new_table and new_table == active_table:
@@ -768,15 +768,15 @@ def recover_orphaned_status(profil: str) -> None:
         status["status"] = "FAILED"
         status["error"] = "Interrupted by restart"
         if new_table and new_table != active_table:
-            with rag_index.table_selection():
-                published = rag_index._active_tables()
+            with index.table_selection():
+                published = index._active_tables()
                 if (
                     published is not None
                     and new_table not in published
                     and new_table.startswith(f"rag_profile_{profil}_reindex_")
-                    and not rag_index.is_table_in_use(new_table)
+                    and not index.is_table_in_use(new_table)
                 ):
-                    rag_index.drop_table(new_table)
+                    index.drop_table(new_table)
     _write_status(profil, status)
 
 
@@ -813,14 +813,14 @@ def corpus_info(
 
 def _corpus_index_state(identity: str, docs_dir: Path, status: dict) -> dict:
     try:
-        table = rag_index.get_active_table(identity)
-        indexed = rag_index._table_exists(table)
-    except rag_index.NoPointerEntryError:
+        table = index.get_active_table(identity)
+        indexed = index._table_exists(table)
+    except index.NoPointerEntryError:
         table, indexed = None, False
     fingerprint = status.get("indexed_fingerprint")
     matches = indexed and status.get("indexed_table") == table
     current_fingerprint = (
-        rag_index.corpus_fingerprint(str(docs_dir))
+        index.corpus_fingerprint(str(docs_dir))
         if matches and fingerprint is not None
         else None
     )
@@ -838,8 +838,8 @@ def _corpus_index_state(identity: str, docs_dir: Path, status: dict) -> dict:
     embedding_error = None
     if table is not None and indexed:
         try:
-            active_embedding = rag_index.table_embedding_settings(table)._asdict()
-        except rag_index.IndexEmbeddingMetadataError as error:
+            active_embedding = index.table_embedding_settings(table)._asdict()
+        except index.IndexEmbeddingMetadataError as error:
             embedding_error = str(error)
     return {
         "indexed": indexed,
@@ -893,7 +893,7 @@ def _ensure_copy_readable(identity: str) -> None:
 
 def _copy_documents(source: Path, staging: Path) -> None:
     """Copy regular originals and empty directories; never traverse links."""
-    rag_index.validate_corpus_path(str(source))
+    index.validate_corpus_path(str(source))
     staging.mkdir(parents=True, exist_ok=False)
     if not source.exists():
         return
@@ -923,7 +923,7 @@ def _install_copy(staging: Path, destination: Path) -> None:
         raise ConflictError(
             "Copy snapshot is unavailable; destination data was retained."
         )
-    rag_index.validate_corpus_path(str(staging))
+    index.validate_corpus_path(str(staging))
     destination.mkdir(parents=True, exist_ok=True)
     for entry in destination.rglob("*"):
         if entry == staging or entry.is_relative_to(staging):
@@ -1002,8 +1002,8 @@ async def copy_corpus(
                 "Own corpus is not empty; copying cannot overwrite or merge it."
             )
         try:
-            await run_blocking(rag_index.get_active_table, target.id)
-        except rag_index.NoPointerEntryError:
+            await run_blocking(index.get_active_table, target.id)
+        except index.NoPointerEntryError:
             pass
         else:
             raise ConflictError("Own corpus already has an index pointer.")
@@ -1012,7 +1012,7 @@ async def copy_corpus(
             lambda: any(
                 path.is_dir()
                 and (path.stem == prefix or path.stem.startswith(f"{prefix}_reindex_"))
-                for path in Path(rag_index.LANCEDB_PATH).glob(f"{prefix}*.lance")
+                for path in Path(index.LANCEDB_PATH).glob(f"{prefix}*.lance")
             )
         ):
             raise ConflictError("Own corpus already has index data.")
@@ -1081,7 +1081,7 @@ async def _run_copy(
             config_store.rename_corpus, int(identity), status["display_name"]
         )
         await run_blocking(shutil.rmtree, staging)
-        if await run_blocking(rag_index._count_corpus_files, str(destination)) == 0:
+        if await run_blocking(index._count_corpus_files, str(destination)) == 0:
             status.update(
                 status="SUCCESS",
                 phase="COMPLETE",

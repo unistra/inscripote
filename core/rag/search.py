@@ -12,10 +12,10 @@ from agno.models.message import Message
 from agno.models.openai import OpenAIChat
 
 from db import config_store
-import rag_index
-from utils.async_workers import run_blocking
+from core.rag import index
+from core.async_workers import run_blocking
 from profile_resolver import resolve_chat_profile
-from rag_contexts import (
+from core.rag.contexts import (
     ContextUnavailableError,
     context_directory,
     corpus_directory,
@@ -59,10 +59,10 @@ def _resolve_profile(model_type: str, config: dict[str, str]) -> tuple[str, str,
         )
         if corpus is None:
             raise ContextUnavailableError("RAG corpus is unavailable.")
-        directory = corpus_directory(corpus, corpora, rag_index.LANCEDB_PATH)
+        directory = corpus_directory(corpus, corpora, index.LANCEDB_PATH)
     else:
         directory = context_directory(
-            profil, RAG_DOCS_DIR, RAG_DOCS_DIR_2, rag_index.LANCEDB_PATH
+            profil, RAG_DOCS_DIR, RAG_DOCS_DIR_2, index.LANCEDB_PATH
         )
     model = config["MODEL_2"] or config["MODEL"] if profil == "2" else config["MODEL"]
     return profil, model, str(directory)
@@ -92,7 +92,7 @@ def _chat_base_url() -> str:
 def _build_agent(
     model_id: str, table_name: str, reranker: config_store.RerankerSettings
 ) -> Agent:
-    knowledge = rag_index._build_knowledge(table_name, reranker=reranker)
+    knowledge = index._build_knowledge(table_name, reranker=reranker)
     return Agent(
         model=OpenAIChat(id=model_id, api_key=API_KEY, base_url=_chat_base_url()),
         knowledge=knowledge,
@@ -102,7 +102,7 @@ def _build_agent(
 def _build_profile_no_index(
     model_id: str, table_name: str, reranker: config_store.RerankerSettings
 ) -> Agent:
-    if not rag_index._table_exists(table_name):
+    if not index._table_exists(table_name):
         raise ContextUnavailableError(
             f"Active table '{table_name}' does not exist. "
             f"Run a reindex or restore the table manually."
@@ -124,8 +124,8 @@ def _get_agent(
         model_type, config = _settings(model_type)
     profil, model_id, _ = _resolve_profile(model_type, config)
     try:
-        table = rag_index.get_active_table(profil)
-    except (rag_index.NoPointerEntryError, RuntimeError, OSError) as error:
+        table = index.get_active_table(profil)
+    except (index.NoPointerEntryError, RuntimeError, OSError) as error:
         raise ContextUnavailableError(
             "RAG index is unavailable; reindex the corpus."
         ) from error
@@ -143,11 +143,11 @@ def _get_agent(
     if agent is None:
         agent = _build_profile_no_index(model_id, table, reranker)
     else:
-        if not rag_index._table_exists(table):
+        if not index._table_exists(table):
             raise ContextUnavailableError(
                 "RAG index is unavailable; reindex the corpus."
             )
-        rag_index.table_embedding_settings(table)
+        index.table_embedding_settings(table)
         _profiles.pop(cache_key)
     _profiles[cache_key] = agent
     while len(_profiles) > _MAX_CACHED_PROFILES:
@@ -225,9 +225,9 @@ async def inject_context_with_docs(
     with ExitStack() as reservation:
 
         def select_agent():
-            with rag_index.table_selection():
+            with index.table_selection():
                 agent, table = get_agent(model_type, config)
-                reservation.enter_context(rag_index.table_in_use(table))
+                reservation.enter_context(index.table_in_use(table))
                 return agent, table
 
         agent, _ = await run_blocking(select_agent)
@@ -240,7 +240,7 @@ async def inject_context_with_docs(
             logging.info(f"[RAG] Searching knowledge base with query: {query}")
             # _build_agent always attaches the concrete Knowledge implementation.
             knowledge = cast(Knowledge, agent.knowledge)
-            with rag_index.capture_reranking_candidates() as counts:
+            with index.capture_reranking_candidates() as counts:
                 # LanceDB's async_search currently calls synchronous search directly.
                 docs = list(await run_blocking(knowledge.search, query))
             candidate_count = counts[0] if counts else len(docs)

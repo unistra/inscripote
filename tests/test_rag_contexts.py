@@ -14,11 +14,11 @@ from fastapi.testclient import TestClient
 
 from db import config_store as store
 import main
-import rag
-import rag_admin
-import rag_index
+from core.rag import search as rag
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
 from profile_resolver import resolve_chat_profile
-from rag_contexts import resolve_profile_context
+from core.rag.contexts import resolve_profile_context
 from routers.profiles_admin import profiles_admin_router
 from routers.rag_admin import admin_rag_router
 
@@ -43,7 +43,7 @@ def corpora(tmp_path, monkeypatch, corpus_paths):
     monkeypatch.setattr(rag_admin, "_reindex_locks", {})
     monkeypatch.setattr(rag_admin, "_corpus_locks", {})
     monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag_admin", rag_admin, raising=False)
+    monkeypatch.setattr(main, "admin", rag_admin, raising=False)
     app = FastAPI(lifespan=main.lifespan)
     app.include_router(admin_rag_router)
     app.include_router(profiles_admin_router)

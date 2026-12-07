@@ -15,7 +15,7 @@ from pathlib import Path
 from db import config_store
 
 # Load environment variables from .env file BEFORE importing application
-# modules that read environment variables at import time (rag_index, rag).
+# modules that read environment variables at import time (core.rag.*).
 load_dotenv()
 RAG_MODE = os.getenv("RAG_MODE", "false").lower() == "true"
 CUSTOMIZABLE_TEMPLATE = "index.j2"
@@ -95,20 +95,18 @@ else:
 
 rag_module = None
 if RAG_MODE:
-    import rag
-    import rag_index
-    import rag_admin
-    from rag_contexts import ContextUnavailableError, resolve_profile_context
+    from core.rag import admin, index, search
+    from core.rag.contexts import ContextUnavailableError, resolve_profile_context
     from routers.rag_admin import admin_rag_router
 
-    rag_module = rag
+    rag_module = search
     contexts = {}
     recovered = set()
     profiles = {profile.id: profile for profile in config_store.list_profiles()}
     for corpus in config_store.list_corpora():
         identity = str(corpus.owner_profile_id)
         try:
-            rag_admin.recover_orphaned_status(identity)
+            admin.recover_orphaned_status(identity)
         except Exception:
             logging.exception("[RAG] Recovery failed for corpus %s", identity)
             continue
@@ -117,9 +115,9 @@ if RAG_MODE:
         try:
             context = resolve_profile_context(
                 str(profile.id),
-                rag.RAG_DOCS_DIR,
-                rag.RAG_DOCS_DIR_2,
-                rag_index.LANCEDB_PATH,
+                search.RAG_DOCS_DIR,
+                search.RAG_DOCS_DIR_2,
+                index.LANCEDB_PATH,
                 profiles=profiles,
             )
         except ContextUnavailableError:
@@ -129,20 +127,20 @@ if RAG_MODE:
             contexts[context.id] = context.docs_dir
     for identity, directory in contexts.items():
         try:
-            table = rag_index.bootstrap_if_needed(identity, str(directory))
+            table = index.bootstrap_if_needed(identity, str(directory))
             if table is not None:
-                rag_admin.record_index_success(
-                    identity, table, rag_index.corpus_fingerprint(str(directory))
+                admin.record_index_success(
+                    identity, table, index.corpus_fingerprint(str(directory))
                 )
         except Exception:
             logging.exception("[RAG] Bootstrap failed for context %s", identity)
 
-    rag_index.process_pending_deletions()
+    index.process_pending_deletions()
 
     for identity in sorted(recovered, key=int):
-        rag_index.cleanup_old_tables(identity)
+        index.cleanup_old_tables(identity)
 
-    rag.preload()
+    search.preload()
 
 # Chat assembly: settings and service are captured per application instance
 # (create_chat_router closures), so re-executing this module in the same
@@ -163,7 +161,7 @@ chat_router = create_chat_router(chat_service)
 async def lifespan(app: FastAPI):
     yield
     if RAG_MODE:
-        await rag_admin.wait_for_reindex_tasks()
+        await admin.wait_for_reindex_tasks()
 
 
 app = FastAPI(lifespan=lifespan)

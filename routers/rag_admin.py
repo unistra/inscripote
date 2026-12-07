@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-import rag_admin
+from core.rag import admin
 from admin_auth import require_admin
 from routers.config_common import storage_errors
 
@@ -30,17 +30,17 @@ def _handle_rag_admin_errors(func, *args, **kwargs):
     with storage_errors():
         try:
             return func(*args, **kwargs)
-        except rag_admin.ValidationError as e:
+        except admin.ValidationError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        except rag_admin.NotFoundError as e:
+        except admin.NotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e))
-        except rag_admin.ConflictError as e:
+        except admin.ConflictError as e:
             raise HTTPException(status_code=409, detail=str(e))
-        except rag_admin.SharedProfileError as e:
+        except admin.SharedProfileError as e:
             raise HTTPException(status_code=403, detail=str(e))
-        except rag_admin.SizeExceededError as e:
+        except admin.SizeExceededError as e:
             raise HTTPException(status_code=413, detail=str(e))
-        except rag_admin.ContextUnavailableError as e:
+        except admin.ContextUnavailableError as e:
             raise HTTPException(
                 status_code=503, detail="RAG context unavailable."
             ) from e
@@ -48,7 +48,7 @@ def _handle_rag_admin_errors(func, *args, **kwargs):
 
 def _iter_upload_chunks(upload: UploadFile):
     while True:
-        chunk = upload.file.read(rag_admin.CHUNK_SIZE)
+        chunk = upload.file.read(admin.CHUNK_SIZE)
         if not chunk:
             break
         yield chunk
@@ -76,7 +76,7 @@ class CreateFolderRequest(BaseModel):
 def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used"):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.list_documents, profil, d1, d2, own=scope == "own"
+        admin.list_documents, profil, d1, d2, own=scope == "own"
     )
 
 
@@ -86,7 +86,7 @@ def admin_add_document(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.add_document,
+        admin.add_document,
         profil,
         d1,
         d2,
@@ -114,7 +114,7 @@ def admin_replace_document(
     else:
         new_filename = path
     return _handle_rag_admin_errors(
-        rag_admin.replace_document,
+        admin.replace_document,
         profil,
         d1,
         d2,
@@ -131,7 +131,7 @@ def admin_delete_document(
 ):
     d1, d2 = _rag_dirs()
     _handle_rag_admin_errors(
-        rag_admin.delete_document, profil, d1, d2, path, own=scope == "own"
+        admin.delete_document, profil, d1, d2, path, own=scope == "own"
     )
     return {"deleted": path}
 
@@ -163,7 +163,7 @@ def admin_move_document(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.move_document,
+        admin.move_document,
         profil,
         d1,
         d2,
@@ -181,7 +181,7 @@ def admin_create_folder(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.create_folder, profil, d1, d2, payload.path, own=scope == "own"
+        admin.create_folder, profil, d1, d2, payload.path, own=scope == "own"
     )
 
 
@@ -191,7 +191,7 @@ def admin_delete_folder(
 ):
     d1, d2 = _rag_dirs()
     _handle_rag_admin_errors(
-        rag_admin.delete_folder, profil, d1, d2, path, own=scope == "own"
+        admin.delete_folder, profil, d1, d2, path, own=scope == "own"
     )
     return {"deleted": path}
 
@@ -213,7 +213,7 @@ async def admin_trigger_reindex(
     d1, d2 = _rag_dirs()
     options = {"embedding_model": body.model} if body else {}
     return await _handle_rag_admin_errors_async(
-        rag_admin.trigger_reindex, profil, d1, d2, own=scope == "own", **options
+        admin.trigger_reindex, profil, d1, d2, own=scope == "own", **options
     )
 
 
@@ -221,7 +221,7 @@ async def admin_trigger_reindex(
 def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used"):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.get_reindex_status, profil, d1, d2, own=scope == "own"
+        admin.get_reindex_status, profil, d1, d2, own=scope == "own"
     )
 
 
@@ -229,17 +229,17 @@ async def _handle_rag_admin_errors_async(func, *args, **kwargs):
     with storage_errors():
         try:
             return await func(*args, **kwargs)
-        except rag_admin.ValidationError as e:
+        except admin.ValidationError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        except rag_admin.NotFoundError as e:
+        except admin.NotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e))
-        except rag_admin.ConflictError as e:
+        except admin.ConflictError as e:
             raise HTTPException(status_code=409, detail=str(e))
-        except rag_admin.SharedProfileError as e:
+        except admin.SharedProfileError as e:
             raise HTTPException(status_code=403, detail=str(e))
-        except rag_admin.SizeExceededError as e:
+        except admin.SizeExceededError as e:
             raise HTTPException(status_code=413, detail=str(e))
-        except rag_admin.ContextUnavailableError as e:
+        except admin.ContextUnavailableError as e:
             raise HTTPException(
                 status_code=503, detail="RAG context unavailable."
             ) from e
@@ -258,33 +258,33 @@ class CopyCorpusRequest(BaseModel):
 
 @admin_rag_router.get("/corpora")
 def admin_list_corpora():
-    return _handle_rag_admin_errors(rag_admin.list_corpora)
+    return _handle_rag_admin_errors(admin.list_corpora)
 
 
 @admin_rag_router.get("/{profil}/corpus")
 def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        rag_admin.corpus_info, profil, d1, d2, own=scope == "own"
+        admin.corpus_info, profil, d1, d2, own=scope == "own"
     )
 
 
 @admin_rag_router.patch("/{profil}/corpus")
 def admin_rename_corpus(profil: str, body: RenameCorpusRequest):
-    return _handle_rag_admin_errors(rag_admin.rename_corpus, profil, body.display_name)
+    return _handle_rag_admin_errors(admin.rename_corpus, profil, body.display_name)
 
 
 @admin_rag_router.post("/{profil}/corpus", status_code=201)
 def admin_initialize_corpus(profil: str):
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(rag_admin.initialize_corpus, profil, d1, d2)
+    return _handle_rag_admin_errors(admin.initialize_corpus, profil, d1, d2)
 
 
 @admin_rag_router.post("/{profil}/corpus/copy", status_code=202)
 async def admin_copy_corpus(profil: str, body: CopyCorpusRequest):
     d1, d2 = _rag_dirs()
     return await _handle_rag_admin_errors_async(
-        rag_admin.copy_corpus,
+        admin.copy_corpus,
         profil,
         d1,
         d2,

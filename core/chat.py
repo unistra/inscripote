@@ -112,8 +112,8 @@ class ChatService:
         appended to the last user message. Raises :class:`ChatServiceError`
         with a 503 status when the profile has no usable context.
         """
-        from rag_contexts import ContextUnavailableError
-        from rag_index import IndexEmbeddingMetadataError
+        from core.rag.contexts import ContextUnavailableError
+        from core.rag.index import IndexEmbeddingMetadataError
 
         chat_log.retrieval_k = selected.profile.reranker.retrieval_k
         if selected.rag_type is None or not selected.rag_context_available:

@@ -10,6 +10,7 @@ import dotenv
 import pytest
 from fastapi.testclient import TestClient
 
+import core.rag
 from db import config_store
 
 
@@ -72,24 +73,26 @@ def test_startup_seeds_sqlite_after_dotenv_before_rag(
 
     monkeypatch.setattr(dotenv, "load_dotenv", load_dotenv)
     monkeypatch.setattr(config_store, "initialize_database", initialize_database)
-    monkeypatch.setitem(
-        sys.modules,
-        "rag",
-        SimpleNamespace(RAG_DOCS_DIR="docs1", RAG_DOCS_DIR_2="docs2", preload=preload),
+    # La ré-exécution de main importe les sous-modules core.rag.* : stubber
+    # les attributs du paquet (les from-imports les consultent en premier)
+    # ET les entrées sys.modules (imports directs du sous-module), pour que
+    # les imports réels faits pendant la collecte ne fuient pas dans le run.
+    search_stub = SimpleNamespace(
+        RAG_DOCS_DIR="docs1", RAG_DOCS_DIR_2="docs2", preload=preload
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "rag_index",
-        SimpleNamespace(
-            bootstrap_if_needed=bootstrap,
-            cleanup_old_tables=cleanup,
-            process_pending_deletions=process_pending,
-            LANCEDB_PATH=str(tmp_path / "lancedb"),
-        ),
+    index_stub = SimpleNamespace(
+        bootstrap_if_needed=bootstrap,
+        cleanup_old_tables=cleanup,
+        process_pending_deletions=process_pending,
+        LANCEDB_PATH=str(tmp_path / "lancedb"),
     )
-    monkeypatch.setitem(
-        sys.modules, "rag_admin", SimpleNamespace(recover_orphaned_status=recover)
-    )
+    admin_stub = SimpleNamespace(recover_orphaned_status=recover)
+    monkeypatch.setattr(core.rag, "search", search_stub, raising=False)
+    monkeypatch.setattr(core.rag, "index", index_stub, raising=False)
+    monkeypatch.setattr(core.rag, "admin", admin_stub, raising=False)
+    monkeypatch.setitem(sys.modules, "core.rag.search", search_stub)
+    monkeypatch.setitem(sys.modules, "core.rag.index", index_stub)
+    monkeypatch.setitem(sys.modules, "core.rag.admin", admin_stub)
     expected = ["dotenv", "sqlite"]
     if rag_enabled:
         expected += [
@@ -247,7 +250,12 @@ dotenv.load_dotenv = lambda: False
 
 class NoRagImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'rag', 'rag_admin', 'rag_index', 'agno', 'lancedb', 'cohere'} or fullname == 'routers.rag_admin':
+        if (
+            fullname.split('.')[0] in {'agno', 'lancedb', 'cohere'}
+            or fullname == 'core.rag'
+            or fullname.startswith('core.rag.')
+            or fullname == 'routers.rag_admin'
+        ):
             raise AssertionError(f'Unexpected RAG import: {fullname}')
 
 sys.meta_path.insert(0, NoRagImports())
