@@ -8,7 +8,7 @@ import mimetypes
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 from urllib.parse import quote, urlsplit
 
 from markdown_it import MarkdownIt
@@ -17,18 +17,19 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from db.config_store import Profile
+from shared.page_schemas import (
+    BLOCK_LIMIT,
+    IMAGE_LIMIT,
+    MAX_LOGO_HEIGHT,
+    MIN_LOGO_HEIGHT,
+    FontFamily,
+)
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-IMAGE_LIMIT = 1024 * 1024
-BLOCK_LIMIT = 20
-MIN_LOGO_HEIGHT = 24
-MAX_LOGO_HEIGHT = 240
 LINK_LIMIT = 10
 IMAGE_PATTERN = r"[\w .-]+\.(?:png|jpe?g|webp|gif|ico|svg)"
 UPLOAD_PATTERN = r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)"
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).disable("image")
-FontFamily = Literal["Lato", "Luciole", "UnistraA"]
-FONT_FAMILIES = get_args(FontFamily)
 FONT_STYLES = (
     ("Regular", "normal", "normal"),
     ("Bold", "bold", "normal"),

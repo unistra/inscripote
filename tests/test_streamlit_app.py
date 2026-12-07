@@ -1,6 +1,8 @@
 import csv
 import io
 import json
+import subprocess
+import sys
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
@@ -6149,3 +6151,50 @@ def test_navigation_hides_appearance_for_other_templates(app, monkeypatch):
     assert not at.exception
     with pytest.raises(ValueError, match="registered"):
         at.switch_page("ui/pages/appearance.py")
+
+
+def test_appearance_page_loads_without_backend_modules():
+    """La page Apparence ne doit charger ni core.public_page ni db.config_store.
+
+    Exécutée dans un sous-processus isolé : la session de tests principale
+    importe ces modules pour d'autres tests, ce qui masquerait toute fuite.
+    Les appels HTTP sont simulés au niveau du client ui.api_client.
+    """
+    script = """
+import sys
+from streamlit.testing.v1 import AppTest
+from ui import api_client
+
+page = {
+    "name": "Assistant", "tagline": "", "institution": "", "color": "#0073aa",
+    "font_family": "Lato", "logo": "", "logo_height": 60, "favicon": "",
+    "blocks": [], "require_terms": True,
+    "terms": {"title": "CGU", "text": "Conditions."},
+    "footer_note": "", "footer_links": [],
+}
+api_client.verify_token = lambda token: True
+api_client.list_logs = lambda: {"logs": [], "total_files": 0}
+api_client.get_backend_capabilities = lambda: (True, True)
+api_client.get_public_page = lambda: {
+    "template": "index.j2", "images": [], "revision": 0,
+    "page": dict(page), "defaults": dict(page),
+}
+at = AppTest.from_file("streamlit_app.py", default_timeout=15).run()
+at.text_input[0].set_value("ui-test-token")
+at.button[0].click().run()
+at.switch_page("ui/pages/appearance.py").run()
+assert not at.exception, at.exception
+leaks = [name for name in sys.modules
+         if name in {"core.public_page", "db.config_store"}]
+assert not leaks, f"Modules backend importes par la page Apparence: {leaks}"
+print("ISOLATION OK")
+"""
+    root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        cwd=root,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert "ISOLATION OK" in result.stdout
