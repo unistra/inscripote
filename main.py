@@ -3,7 +3,6 @@ import asyncio
 import logging
 import httpx
 import anyio
-import re
 import json
 import codecs
 import fcntl
@@ -681,8 +680,6 @@ async def chat_proxy(request: Request):
             if not stream_owns_client:
                 await _close_upstream(client, response)
         chat_log.answer = response_data["choices"][0]["message"]["content"]
-        assistant_msg = re.sub(r"\[[^\]\n]*\]", "", chat_log.answer).strip()
-        response_data["choices"][0]["message"]["content"] = assistant_msg
         return response_data
     except HTTPException as error:
         chat_log.task_error = f"http_{error.status_code}"

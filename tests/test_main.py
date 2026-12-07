@@ -447,25 +447,28 @@ def test_openapi_documents_endpoint_errors(path, method, status):
 
 
 @pytest.mark.parametrize(
-    "content,expected",
+    "content",
     [
-        ("Réponse [1] utile [2].", "Réponse  utile ."),
-        ("[]Réponse[annexe]", "Réponse"),
-        ("Avant [note [interne] après] fin", "Avant  après] fin"),
-        ("Avant [note\nsuite] fin [2]", "Avant [note\nsuite] fin"),
-        ("Avant [note\r\nsuite] fin", "Avant [note\r\nsuite] fin"),
-        ("Avant [note\rsuite] fin", "Avant  fin"),
-        ("Avant [sans fin", "Avant [sans fin"),
+        "Réponse [1] utile [2].",
+        "[]Réponse[annexe]",
+        "Avant [note [interne] après] fin",
+        "Avant [note\nsuite] fin [2]",
+        "Avant [note\r\nsuite] fin",
+        "Avant [note\rsuite] fin",
+        "Avant [sans fin",
+        "Voir [la documentation](https://example.unistra.fr) pour [détails].",
     ],
 )
-def test_chat_reference_cleanup_preserves_bracket_and_newline_behavior(
-    strict_llm_transport, monkeypatch, content, expected
+def test_chat_non_streaming_response_preserves_content_verbatim(
+    strict_llm_transport, monkeypatch, content
 ):
+    """Non-streaming answers are relayed unchanged: bracket markers and
+    Markdown links must survive exactly like in the streaming passthrough."""
     monkeypatch.setattr(main, "RAG_MODE", False)
-    config_store.update_configs({"MODEL": "cleanup-test-model"})
+    config_store.update_configs({"MODEL": "verbatim-test-model"})
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": False}
     requests = strict_llm_transport(
-        {**payload, "model": "cleanup-test-model"},
+        {**payload, "model": "verbatim-test-model"},
         httpx.Response(200, json={"choices": [{"message": {"content": content}}]}),
     )
     response = client.post(
@@ -474,8 +477,60 @@ def test_chat_reference_cleanup_preserves_bracket_and_newline_behavior(
         json=payload,
     )
     assert response.status_code == 200
-    assert response.json() == {"choices": [{"message": {"content": expected}}]}
+    assert response.json() == {"choices": [{"message": {"content": content}}]}
     assert len(requests) == 1
+
+
+def test_chat_markdown_content_identical_in_streaming_and_non_streaming(
+    strict_llm_transport, monkeypatch, tmp_path
+):
+    """The same assistant content must reach the client identically in both
+    modes: the SSE stream relays its deltas, the JSON response its content."""
+    content = "Voir [la documentation](https://example.unistra.fr) pour [détails]."
+    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    model = config_store.get_config()["MODEL"]
+    payload = {"messages": [{"role": "user", "content": "Question"}], "stream": True}
+    strict_llm_transport(
+        {**payload, "model": model},
+        httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_ControlledSSE(
+                [_sse_delta(content), b"data: [DONE]\n\n"]
+            ),
+        ),
+    )
+    sent = []
+    asyncio.run(_call_chat_asgi(payload, sent))
+    wire = b"".join(item.get("body", b"") for item in sent)
+    events = [
+        json.loads(line.removeprefix("data: "))
+        for line in wire.decode().split("\n\n")
+        if line.startswith("data: {")
+    ]
+    streamed = "".join(
+        choice["delta"].get("content", "")
+        for event in events
+        for choice in event.get("choices", [])
+    )
+    assert streamed == content
+
+    non_stream_payload = {
+        "messages": [{"role": "user", "content": "Question"}],
+        "stream": False,
+    }
+    strict_llm_transport(
+        {**non_stream_payload, "model": model},
+        httpx.Response(200, json={"choices": [{"message": {"content": content}}]}),
+    )
+    response = client.post(
+        "/api/chat",
+        headers={"Authorization": "Bearer chat-only-test-key"},
+        json=non_stream_payload,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"choices": [{"message": {"content": content}}]}
 
 
 @pytest.mark.parametrize(
@@ -1009,7 +1064,7 @@ def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
 
     assert response.status_code == 200
     assert response.json() == {
-        "choices": [{"message": {"content": "Réponse RAG mockée ."}}]
+        "choices": [{"message": {"content": "Réponse RAG mockée [1]."}}]
     }
     agent.knowledge.search.assert_called_once_with("Bonjour")
     sent = mock_client.build_request.call_args.kwargs["json"]
