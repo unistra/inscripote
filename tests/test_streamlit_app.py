@@ -14,9 +14,9 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from utils import api_client
-from utils import live_text_area
-from utils import chat_jobs
+from ui import api_client
+from ui.components import live_text_area
+from ui import chat_jobs
 
 
 @pytest.fixture(autouse=True)
@@ -211,7 +211,7 @@ def test_logs_page_no_files(app: AppTest, monkeypatch: pytest.MonkeyPatch) -> No
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.exception
     assert at.info
     assert any("Aucun log disponible" in i.value for i in at.info)
@@ -235,7 +235,7 @@ def test_logs_page_with_files(app: AppTest, monkeypatch: pytest.MonkeyPatch) -> 
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.exception
     assert len(at.dataframe) == 1
     assert not any(b.key == "btn_download_logs" for b in at.button)
@@ -647,7 +647,7 @@ def test_logs_page_delete_button_hidden_without_selection(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.exception
     assert len(at.dataframe) == 1
     assert not any(b.key == "open_delete_logs" for b in at.button)
@@ -702,7 +702,7 @@ def test_logs_page_delete_dialog_confirms(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.exception
     delete_mock.assert_not_called()
     at.button(key="open_delete_logs").click().run()
@@ -763,7 +763,7 @@ def test_documents_single_profile(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     # Pas de segmented control quand un seul profil
     assert len(at.segmented_control) == 0
@@ -797,7 +797,7 @@ def test_documents_two_profiles(app: AppTest, monkeypatch: pytest.MonkeyPatch) -
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     # Segmented control présent quand deux profils
     assert len(at.selectbox(key="rag_profil_v2").options) == 2
@@ -831,7 +831,7 @@ def test_documents_page_profile1(app: AppTest, monkeypatch: pytest.MonkeyPatch) 
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert len(at.dataframe) == 1
 
@@ -869,7 +869,7 @@ def test_documents_page_with_subdirectory(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert len(at.dataframe) == 1
 
@@ -906,7 +906,7 @@ def test_documents_display_names_with_subdirectories(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
 
     df = at.dataframe[0].value
@@ -922,7 +922,7 @@ def test_documents_display_names_with_subdirectories(
 
     # Fichiers homonymes dans des sous-dossiers différents :
     # la racine affiche le chemin relatif pour les distinguer.
-    from utils.document_paths import display_name
+    from ui.document_paths import display_name
 
     assert display_name("doc.pdf", "/") == "doc.pdf"
     assert display_name("faq/doc.pdf", "/") == "faq/doc.pdf"
@@ -1111,7 +1111,7 @@ def test_documents_empty_state(app: AppTest, monkeypatch: pytest.MonkeyPatch) ->
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert at.info
     assert any("Aucun document" in i.value for i in at.info)
@@ -1134,7 +1134,7 @@ def document_upload_page(app, monkeypatch):
     at = app.run()
     at.text_input[0].set_value("ui-test-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     return at, upload
 
@@ -1238,7 +1238,7 @@ def test_documents_add_success(document_upload_page, profil):
 def test_documents_move_and_delete_notices_use_upload_location(
     document_upload_page, monkeypatch, profil, operation
 ):
-    path = Path(__file__).parent.parent / "app_pages/documents.py"
+    path = Path(__file__).parent.parent / "ui/pages/documents.py"
     # AppTest cannot click ButtonColumn cells; open the real dialogs from a test button.
     at = AppTest.from_string(
         f"""
@@ -1536,7 +1536,7 @@ def test_documents_add_error_and_retry(document_upload_page, error, message):
 def test_documents_move_dialog_options(
     filename, folders, expected_options, expected_index
 ):
-    from utils.document_paths import compute_move_options
+    from ui.document_paths import compute_move_options
 
     options, default_index = compute_move_options(filename, folders)
     assert options == expected_options
@@ -1581,7 +1581,7 @@ def test_documents_add_forbidden_for_shared_profile(document_upload_page, monkey
     ids=["subfolder", "root", "nested", "same-name"],
 )
 def test_compute_replace_path(current_path, new_filename, expected):
-    from utils.document_paths import compute_replace_path
+    from ui.document_paths import compute_replace_path
 
     assert compute_replace_path(current_path, new_filename) == expected
 
@@ -1601,7 +1601,7 @@ def test_documents_shared_profile2(
     at = app.run()
     at.text_input[0].set_value("good-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert any(item.value == "Lecture seule" for item in at.caption)
     assert [list(actions) for actions in at.dataframe[0].value["actions"]] == [[]]
@@ -1632,7 +1632,7 @@ def test_reindex_status_running(app: AppTest, monkeypatch: pytest.MonkeyPatch) -
     at.session_state["rag_reindex"] = {
         "1": {"triggered": False, "polling": True, "last_status": None}
     }
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
 
 
@@ -1670,7 +1670,7 @@ def test_reindex_status_success(app: AppTest, monkeypatch: pytest.MonkeyPatch) -
     at.session_state["rag_reindex"] = {
         "1": {"triggered": False, "polling": True, "last_status": None}
     }
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert not at.success
     assert "Réindexation terminée avec succès" in at.get("toast")[0].proto.body
@@ -1721,7 +1721,7 @@ def test_reindex_status_failed(app: AppTest, monkeypatch: pytest.MonkeyPatch) ->
     at.session_state["rag_reindex"] = {
         "1": {"triggered": False, "polling": True, "last_status": None}
     }
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert at.error
     assert "Réindexation échouée" in at.error[0].value
@@ -1804,7 +1804,7 @@ def configuration_page(app, monkeypatch, profile_data):
     at = app.run()
     at.text_input[0].set_value("ui-test-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
     return at, profile_data, fetch, save, create_call, activate_call
 
@@ -1967,8 +1967,8 @@ def test_configuration_model_mode_preserves_unlisted_draft_and_navigation(
     assert data["profiles"] == original
     save.assert_not_called()
     at.radio(key="config_1_model_mode").set_value("available").run()
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
     assert at.radio(key="config_1_model_mode").value == "available"
     assert (
@@ -2097,8 +2097,8 @@ def test_configuration_creation_choices_preserve_hidden_source_and_drafts(
         "Copie brouillon"
     ).run()
     at.radio(key="config_slot_3_None_mode").set_value("empty").run()
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
     assert (
         at.text_input(key="config_new_3_None_empty_empty_label").value
@@ -2168,8 +2168,8 @@ def test_configuration_copy_names_the_destination_and_preserves_source_settings(
     if custom_name is not None:
         at.text_input(key=f"config_{identity}_label").set_value(custom_name).run()
     expected_name = custom_name or f"Profil {position}"
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert at.text_input(key=f"config_{identity}_label").value == expected_name
     at.button(key=f"config_slot_{position}_None_apply").click().run()
     assert not at.exception
@@ -2587,8 +2587,8 @@ def test_configuration_preserves_drafts_across_navigation_and_reload_restores_sa
 
     at.text_area(key="config_2_system_prompt").set_value("  Brouillon\n日本語  ").run()
     data["profiles"][0]["model"] = "changed-on-server"
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
 
     assert at.text_input(key="config_1_model").value == "draft-model"
@@ -2677,13 +2677,13 @@ def test_configuration_and_navigation_follow_backend_rag_mode(
     if mode:
         assert at.text_area(key="config_1_system_prompt").value == prompt
         assert not at.button(key="config_save_1").disabled
-        at.switch_page("app_pages/documents.py").run()
+        at.switch_page("ui/pages/documents.py").run()
         documents.assert_called_once_with("1")
     else:
         assert not at.text_area
         assert at.button(key="config_save_1").disabled
         with pytest.raises(ValueError, match="registered"):
-            at.switch_page("app_pages/documents.py")
+            at.switch_page("ui/pages/documents.py")
         at.text_input(key="config_1_model").set_value("proxy-model").run()
         at.button(key="config_save_1").click().run()
         save.assert_called_once_with(1, {"model": "proxy-model"})
@@ -2792,8 +2792,8 @@ def test_configuration_optional_profile_has_no_replacement_actions(
     original = deepcopy(data["profiles"])
 
     at.text_input(key="config_2_model").set_value("profile-2-draft").run()
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
     assert not any(
         (
@@ -2914,7 +2914,7 @@ def test_configuration_initial_fetch_failure_stops_fields(app, monkeypatch, stat
         "list_profile_slots",
         Mock(side_effect=api_client.ApiError(status, "private-diagnostic")),
     )
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert not at.exception
     assert at.error and not at.text_input and not at.text_area
     assert "private-diagnostic" not in at.error[0].value
@@ -3108,7 +3108,7 @@ def test_documents_become_inaccessible_after_backend_disables_rag(
     at.run()
     assert not at.exception
     with pytest.raises(ValueError, match="registered"):
-        at.switch_page("app_pages/documents.py")
+        at.switch_page("ui/pages/documents.py")
     documents.assert_not_called()
     status.assert_not_called()
     upload.assert_not_called()
@@ -3123,7 +3123,7 @@ def chatbot_page(app, monkeypatch):
     at = app.run()
     at.text_input[0].set_value("ui-test-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/chatbot_test.py").run()
+    at.switch_page("ui/pages/chatbot_test.py").run()
     assert not at.exception
     return at, sender
 
@@ -3143,7 +3143,7 @@ def test_chatbot_page_requires_login(app, monkeypatch):
     sender = Mock()
     monkeypatch.setattr(api_client, "send_chat", sender)
     at = app.run()
-    at.switch_page("app_pages/chatbot_test.py").run()
+    at.switch_page("ui/pages/chatbot_test.py").run()
 
     assert not at.exception
     assert at.title[0].value == "Administration Chatbot"
@@ -3203,8 +3203,8 @@ def test_chatbot_profiles_keep_separate_histories(chatbot_page, monkeypatch):
         [{"role": "user", "content": "Question profil 2"}], "2", question_id=None
     )
 
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/chatbot_test.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/chatbot_test.py").run()
 
     assert not at.exception
     assert at.selectbox(key="chat_test_profile").value == "2"
@@ -3285,7 +3285,7 @@ def test_chatbot_history_is_not_shared_between_sessions(chatbot_page):
     other.run()
     other.text_input[0].set_value("other-admin")
     other.button[0].click().run()
-    other.switch_page("app_pages/chatbot_test.py").run()
+    other.switch_page("ui/pages/chatbot_test.py").run()
 
     assert not other.exception
     assert not other.chat_message
@@ -3353,10 +3353,10 @@ def test_chatbot_request_finishes_while_away_without_resubmission(
             assert at.session_state["chat_test_jobs"]["1"] is job
             at.selectbox(key="chat_test_profile").set_value("1").run()
             assert_pending_message()
-            at.switch_page("app_pages/logs.py").run()
+            at.switch_page("ui/pages/logs.py").run()
             assert not at.exception
             if not complete_while_away:
-                at.switch_page("app_pages/chatbot_test.py").run()
+                at.switch_page("ui/pages/chatbot_test.py").run()
                 assert_pending_message()
                 assert at.session_state["chat_test_jobs"]["1"] is job
                 sender.assert_called_once()
@@ -3366,7 +3366,7 @@ def test_chatbot_request_finishes_while_away_without_resubmission(
             job["future"].result(timeout=2) == "Réponse obtenue pendant la navigation"
         )
         if complete_while_away:
-            at.switch_page("app_pages/chatbot_test.py").run()
+            at.switch_page("ui/pages/chatbot_test.py").run()
         else:
             at.run()
         assert not at.exception
@@ -3414,8 +3414,8 @@ def test_chatbot_pending_error_restores_form_and_allows_explicit_retry(
     assert not at.text_area and not at.text_input
     assert not any(button.key == "chat_test_send_1" for button in at.button)
     assert at.status[0].state == "running"
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/chatbot_test.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/chatbot_test.py").run()
     assert not at.text_area and not at.text_input
     submit.assert_called_once()
 
@@ -3536,10 +3536,10 @@ def test_logs_selection_page_and_expanders_survive_navigation(
         assert all(entry.proto.expanded for entry in _log_requests(at)[0].expander)
         download.assert_called_once()
     download.reset_mock()
-    at.switch_page("app_pages/documents.py").run()
+    at.switch_page("ui/pages/documents.py").run()
     assert not at.exception
     assert at.session_state["logs_saved_page"] == 2
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.exception
     assert at.session_state["logs_view_open"]
     assert at.session_state["logs_selected_dates"] == [dates[0]]
@@ -3549,8 +3549,8 @@ def test_logs_selection_page_and_expanders_survive_navigation(
     assert all(entry.proto.expanded for entry in _log_requests(at)[0].expander)
     download.assert_called_once()
     at.button(key="view_logs").click().run()
-    at.switch_page("app_pages/documents.py").run()
-    at.switch_page("app_pages/logs.py").run()
+    at.switch_page("ui/pages/documents.py").run()
+    at.switch_page("ui/pages/logs.py").run()
     assert not at.session_state["logs_view_open"]
     dates.remove(dates[0])
     at.run()
@@ -3681,8 +3681,8 @@ def test_chatbot_dynamic_profiles_keep_drafts_and_histories_when_reactivated(
     at.selectbox(key="chat_test_profile").set_value("17").run()
     assert at.text_area(key="chat_test_question_17").value == "  Brouillon 17  "
     assert at.chat_message[0].markdown[0].value == "Question campus 17"
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/chatbot_test.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/chatbot_test.py").run()
     assert at.text_area(key="chat_test_question_17").value == "  Brouillon 17  "
 
 
@@ -3757,7 +3757,7 @@ def test_ui_profile_workflow_with_real_fastapi_and_temporary_sqlite(
             ).run()
             at.text_input[0].set_value("ui-test-token")
             at.button[0].click().run()
-            at.switch_page("app_pages/configuration.py").run()
+            at.switch_page("ui/pages/configuration.py").run()
             assert not at.exception and not at.text_area
             at.text_input(key="config_1_model").set_value("  ").run()
             assert at.button(key="config_save_1").disabled
@@ -3827,7 +3827,7 @@ def test_ui_profile_workflow_with_real_fastapi_and_temporary_sqlite(
             assert slots_after == slots_before
             assert config_store.get_profile(3, config_db).is_active
             with pytest.raises(ValueError, match="registered"):
-                at.switch_page("app_pages/documents.py")
+                at.switch_page("ui/pages/documents.py")
     assert ("GET", "/api/admin/verify") in requests
     assert ("PATCH", "/api/admin/profiles/1") in requests
     assert ("PUT", "/api/admin/profiles/slots/3") in requests
@@ -4214,8 +4214,8 @@ def test_configuration_sixth_creation_keeps_a_duplicate_name_during_reruns(
         )
         assert at.button(key="config_slot_6_None_apply").disabled
         assert any("déjà utilisé" in error.value for error in at.error)
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert at.text_input(key=f"config_{identity}_label").value == "Profil 4"
     assert at.button(key="config_slot_6_None_apply").disabled
     create.assert_not_called()
@@ -4564,7 +4564,7 @@ def test_fresh_secondary_prompt_is_visible_and_persistent_in_configuration(
             ).run()
             at.text_input[0].set_value("ui-test-token")
             at.button[0].click().run()
-            at.switch_page("app_pages/configuration.py").run()
+            at.switch_page("ui/pages/configuration.py").run()
             assert not at.exception
 
             assert (
@@ -5131,7 +5131,7 @@ def test_documents_auto_save_persists_in_sqlite_after_new_session(
         ).run()
         page.text_input[0].set_value("ui-test-token")
         page.button[0].click().run()
-        page.switch_page("app_pages/documents.py").run()
+        page.switch_page("ui/pages/documents.py").run()
         assert not page.exception
         return page
 
@@ -5458,7 +5458,7 @@ def test_documents_last_success_is_restored_from_api_in_new_session(
             page.run()
             page.text_input[0].set_value("ui-test-token")
             page.button[0].click().run()
-            page.switch_page("app_pages/documents.py").run()
+            page.switch_page("ui/pages/documents.py").run()
         else:
             page.run()
         assert not page.exception and not page.error and not page.success
@@ -5660,8 +5660,8 @@ def test_configuration_preserves_reranker_draft_until_disabled(
     at.selectbox(key="rag_reranker_1_model").set_value("qwen3-reranker").run()
     at.text_input(key="rag_reranker_1_top_n").set_value("8").run()
 
-    at.switch_page("app_pages/logs.py").run()
-    at.switch_page("app_pages/configuration.py").run()
+    at.switch_page("ui/pages/logs.py").run()
+    at.switch_page("ui/pages/configuration.py").run()
     assert at.selectbox(key="rag_reranker_1_model").value == "qwen3-reranker"
     assert at.text_input(key="rag_reranker_1_top_n").value == "8"
     at.toggle(key="rag_reranker_1_enabled").set_value(False).run()
@@ -5809,7 +5809,7 @@ def public_page_editor(app, monkeypatch):
             max_chars=max_chars,
         )
 
-    monkeypatch.setattr("utils.live_text_area.live_text_area", mount_text_area)
+    monkeypatch.setattr("ui.components.live_text_area.live_text_area", mount_text_area)
     page = {
         "name": "Assistant initial",
         "tagline": "",
@@ -5861,7 +5861,7 @@ def public_page_editor(app, monkeypatch):
     at = app.run()
     at.text_input[0].set_value("ui-test-token")
     at.button[0].click().run()
-    at.switch_page("app_pages/appearance.py").run()
+    at.switch_page("ui/pages/appearance.py").run()
     assert not at.exception
     return SimpleNamespace(
         at=at, backend=backend, preview=preview, publish=publish, read=read
@@ -6148,4 +6148,4 @@ def test_navigation_hides_appearance_for_other_templates(app, monkeypatch):
 
     assert not at.exception
     with pytest.raises(ValueError, match="registered"):
-        at.switch_page("app_pages/appearance.py")
+        at.switch_page("ui/pages/appearance.py")

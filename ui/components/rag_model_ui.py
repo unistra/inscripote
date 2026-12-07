@@ -5,7 +5,7 @@ from typing import Literal
 import httpx
 import streamlit as st
 
-from utils import api_client
+from ui import api_client
 
 
 def select_rag_model(

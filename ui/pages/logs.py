@@ -10,7 +10,7 @@ import httpx
 import pandas as pd
 import streamlit as st
 
-from utils import api_client
+from ui import api_client
 
 LOGS_PER_PAGE = 25
 

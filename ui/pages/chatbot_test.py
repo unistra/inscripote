@@ -4,11 +4,11 @@ import uuid
 import httpx
 import streamlit as st
 
-from utils import api_client
-from utils import chat_jobs
-from utils.profiles_ui import load_profiles, select_profile
+from ui import api_client
+from ui import chat_jobs
+from ui.components.profiles_ui import load_profiles, select_profile
 
-avatar_dir = Path(__file__).resolve().parent.parent / "static" / "images"
+avatar_dir = Path(__file__).resolve().parent.parent.parent / "static" / "images"
 avatars = {"user": avatar_dir / "user.svg", "assistant": avatar_dir / "assistant.svg"}
 
 st.caption(

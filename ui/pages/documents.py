@@ -8,15 +8,15 @@ import httpx
 import pandas as pd
 import streamlit as st
 
-from utils import api_client
+from ui import api_client
 from shared.settings import upload_limit_mb
-from utils.rag_model_ui import select_rag_model
-from utils.profiles_ui import (
+from ui.components.rag_model_ui import select_rag_model
+from ui.components.profiles_ui import (
     load_profiles,
     select_profile,
     show_profile_error,
 )
-from utils.document_paths import (
+from ui.document_paths import (
     compute_move_options,
     compute_replace_path,
     display_name,

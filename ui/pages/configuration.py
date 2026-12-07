@@ -5,11 +5,11 @@ from time import monotonic
 import httpx
 import streamlit as st
 
-from utils import api_client
-from utils.live_text_area import live_text_area
+from ui import api_client
+from ui.components.live_text_area import live_text_area
 from shared.profile_names import normalize_profile_name
-from utils.rag_model_ui import select_rag_model
-from utils.profiles_ui import (
+from ui.components.rag_model_ui import select_rag_model
+from ui.components.profiles_ui import (
     load_profiles,
     profile_label,
     show_profile_error,

@@ -14,8 +14,8 @@ from core.public_page import (
     MAX_LOGO_HEIGHT,
     MIN_LOGO_HEIGHT,
 )
-from utils import api_client
-from utils.live_text_area import live_text_area
+from ui import api_client
+from ui.components.live_text_area import live_text_area
 
 STATE_KEY = "public_page_editor"
 EDITOR_TABS = {"En-tête": "header", "Corps de page": "body", "Pied de page": "footer"}

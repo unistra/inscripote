@@ -3,7 +3,7 @@
 import httpx
 import streamlit as st
 
-from utils import api_client
+from ui import api_client
 
 
 def show_profile_error(error: api_client.ApiError | httpx.HTTPError) -> None:

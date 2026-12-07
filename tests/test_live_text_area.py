@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from utils import live_text_area
+from ui.components import live_text_area
 
 
 def test_live_input_preserves_drafts_and_only_revisions_explicit_resets(monkeypatch):
@@ -172,7 +172,7 @@ def prompt_browser(tmp_path, request):
 import json
 from copy import deepcopy
 import streamlit as st
-from utils import api_client
+from ui import api_client
 
 profiles = st.session_state.setdefault('test_profiles', [
     dict(id=i, label=f'Campus {i}', model='test-model',
@@ -202,7 +202,7 @@ def update_reranker(identity, changes):
     return deepcopy(rerankers[identity])
 api_client.save_reranker_configuration = update_reranker
 api_client.list_rag_models = lambda _: ['test-reranker']
-""" + f"st.navigation([st.Page({str(project / 'app_pages/configuration.py')!r}, "
+""" + f"st.navigation([st.Page({str(project / 'ui/pages/configuration.py')!r}, "
         f"title='Configuration', default=True), st.Page({str(other_page)!r}, title='Autre')]).run()\n"
         + "st.code(json.dumps(dict(profiles=profiles, patches=st.session_state['patch_count'], "
         "drafts=st.session_state.get('config_draft', {}), rerankers=rerankers)))\n",
