@@ -12,7 +12,7 @@ from db import config_store
 from core.rag import search as rag
 from core.rag import admin as rag_admin
 from core.rag import index as rag_index
-from routers.rag_admin import admin_rag_router
+from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture

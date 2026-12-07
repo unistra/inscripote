@@ -3,7 +3,7 @@ import os
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from admin_auth import require_admin
+from api.auth import require_admin
 
 
 def _make_app():

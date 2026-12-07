@@ -3,12 +3,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, StrictStr
-
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
-from admin_auth import require_admin
+from api.auth import require_admin
+from api.schemas.logs import DeleteLogsRequest
 from core.chat_logs import (
     csv_log_exclusive_lock,
     csv_log_shared_lock,
@@ -24,10 +23,6 @@ logs_admin_router = APIRouter(
 
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LOG_FILE_PATTERN = re.compile(r"^logs_(\d{4}-\d{2}-\d{2})\.csv$")
-
-
-class DeleteLogsRequest(BaseModel):
-    dates: list[StrictStr]
 
 
 def _validate_date(date: str) -> None:

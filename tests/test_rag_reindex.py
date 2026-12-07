@@ -29,7 +29,7 @@ from db import config_store
 import main
 from core import chat_logs
 from main import app
-from routers.rag_admin import admin_rag_router
+from api.routes.rag_admin import admin_rag_router
 
 rag_app = FastAPI()
 rag_app.include_router(admin_rag_router)

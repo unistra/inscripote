@@ -4533,7 +4533,7 @@ def test_fresh_secondary_prompt_is_visible_and_persistent_in_configuration(
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from db import config_store
-    from routers.profiles_admin import profiles_admin_router
+    from api.routes.profiles_admin import profiles_admin_router
 
     monkeypatch.setenv("CONFIG_DB_PATH", str(tmp_path / "fresh-ui.sqlite3"))
     monkeypatch.setenv("ADMIN_API_TOKEN", "ui-test-token")
@@ -5081,7 +5081,7 @@ def test_documents_auto_save_persists_in_sqlite_after_new_session(
     from db import config_store
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from routers.profiles_admin import profiles_admin_router
+    from api.routes.profiles_admin import profiles_admin_router
 
     monkeypatch.setenv("ADMIN_API_TOKEN", "ui-test-token")
     monkeypatch.setenv("MAX_PROFILES", "2")

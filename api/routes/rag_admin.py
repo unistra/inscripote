@@ -1,19 +1,17 @@
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictInt,
-    StrictStr,
-    StringConstraints,
-    model_validator,
-)
 
+from api.auth import require_admin
+from api.common import storage_errors
+from api.schemas.rag import (
+    CopyCorpusRequest,
+    CreateFolderRequest,
+    MoveDocumentRequest,
+    RenameCorpusRequest,
+    ReindexRequest,
+)
 from core.rag import admin
-from admin_auth import require_admin
-from routers.config_common import storage_errors
 
 admin_rag_router = APIRouter(
     prefix="/api/admin/rag", dependencies=[Depends(require_admin)]
@@ -52,24 +50,6 @@ def _iter_upload_chunks(upload: UploadFile):
         if not chunk:
             break
         yield chunk
-
-
-class MoveDocumentRequest(BaseModel):
-    from_: StrictStr
-    to: StrictStr
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _rename_from(cls, data: dict) -> dict:
-        if isinstance(data, dict) and "from" in data:
-            data["from_"] = data.pop("from")
-        return data
-
-
-class CreateFolderRequest(BaseModel):
-    path: StrictStr
 
 
 @admin_rag_router.get("/{profil}/documents")
@@ -196,14 +176,6 @@ def admin_delete_folder(
     return {"deleted": path}
 
 
-class ReindexRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    model: Annotated[
-        str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)
-    ]
-
-
 @admin_rag_router.post("/{profil}/reindex", status_code=202)
 async def admin_trigger_reindex(
     profil: str,
@@ -243,17 +215,6 @@ async def _handle_rag_admin_errors_async(func, *args, **kwargs):
             raise HTTPException(
                 status_code=503, detail="RAG context unavailable."
             ) from e
-
-
-class RenameCorpusRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    display_name: StrictStr
-
-
-class CopyCorpusRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    source_owner_id: StrictInt = Field(gt=0, le=2**53 - 1)
-    display_name: StrictStr | None = None
 
 
 @admin_rag_router.get("/corpora")

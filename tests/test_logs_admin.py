@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from core import chat_logs
-from routers import logs_admin
+from api.routes import logs_admin
 
 client = TestClient(app)
 ADMIN_TOKEN = os.getenv("ADMIN_API_TOKEN", "test-admin-token")

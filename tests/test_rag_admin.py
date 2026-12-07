@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from core.rag import admin as rag_admin
 from main import app
-from routers.rag_admin import admin_rag_router
+from api.routes.rag_admin import admin_rag_router
 
 rag_app = FastAPI()
 rag_app.include_router(admin_rag_router)

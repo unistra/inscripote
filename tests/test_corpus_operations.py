@@ -15,8 +15,8 @@ from core.rag import admin as rag_admin
 from core.rag import index as rag_index
 from core.profiles import resolve_chat_profile
 from core.rag.contexts import resolve_profile_context
-from routers.profiles_admin import profiles_admin_router
-from routers.rag_admin import admin_rag_router
+from api.routes.profiles_admin import profiles_admin_router
+from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture

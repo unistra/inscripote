@@ -3,11 +3,12 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, StrictStr
+from pydantic import StrictStr
 
+from api.auth import require_admin
+from api.common import ConfigRoute, storage_errors
+from api.schemas.config import ConfigurationResponse, ModelCatalogResponse
 from db import config_store
-from admin_auth import require_admin
-from routers.config_common import ConfigRoute, storage_errors
 
 
 config_admin_router = APIRouter(
@@ -15,17 +16,6 @@ config_admin_router = APIRouter(
     dependencies=[Depends(require_admin)],
     route_class=ConfigRoute,
 )
-
-
-class ConfigurationResponse(BaseModel):
-    MODEL: str
-    MODEL_2: str
-    RAG_SYSTEM_PROMPT: str
-    RAG_SYSTEM_PROMPT_2: str
-
-
-class ModelCatalogResponse(BaseModel):
-    models: list[str]
 
 
 async def _gateway_catalog_items(client: httpx.AsyncClient, url: str) -> list | None:

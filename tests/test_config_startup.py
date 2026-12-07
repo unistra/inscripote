@@ -254,7 +254,7 @@ class NoRagImports(importlib.abc.MetaPathFinder):
             fullname.split('.')[0] in {'agno', 'lancedb', 'cohere'}
             or fullname == 'core.rag'
             or fullname.startswith('core.rag.')
-            or fullname == 'routers.rag_admin'
+            or fullname == 'api.routes.rag_admin'
         ):
             raise AssertionError(f'Unexpected RAG import: {fullname}')
 

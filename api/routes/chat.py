@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from api.streaming import ChatStreamingResponse
 from core.chat import ChatService, ChatServiceError, close_upstream, upstream_error_code
 from core.chat_logs import ChatLog, log_chat_exchange, now_iso
-from routers.config_common import storage_errors
+from api.common import storage_errors
 
 
 def create_chat_router(service: ChatService) -> APIRouter:

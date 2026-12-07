@@ -42,13 +42,13 @@ if missing_settings:
     )
 config_store.initialize_database(validate_startup=True)
 
-from routers.logs_admin import logs_admin_router  # noqa: E402
-from routers.config_admin import config_admin_router  # noqa: E402
-from routers.profiles_admin import profiles_admin_router  # noqa: E402
-from routers.config_common import ConfigRoute, storage_errors  # noqa: E402
+from api.routes.logs_admin import logs_admin_router  # noqa: E402
+from api.routes.config_admin import config_admin_router  # noqa: E402
+from api.routes.profiles_admin import profiles_admin_router  # noqa: E402
+from api.common import ConfigRoute, storage_errors  # noqa: E402
 from core.chat import ChatService, ChatSettings  # noqa: E402
 from api.routes.chat import create_chat_router  # noqa: E402
-from admin_auth import require_admin  # noqa: E402
+from api.auth import require_admin  # noqa: E402
 from core.public_page import (  # noqa: E402
     PREVIEW_SCROLL_HASH,
     PREVIEW_SCROLL_SCRIPT,
@@ -97,7 +97,7 @@ rag_module = None
 if RAG_MODE:
     from core.rag import admin, index, search
     from core.rag.contexts import ContextUnavailableError, resolve_profile_context
-    from routers.rag_admin import admin_rag_router
+    from api.routes.rag_admin import admin_rag_router
 
     rag_module = search
     contexts = {}
