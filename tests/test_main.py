@@ -15,9 +15,12 @@ import pytest
 from jinja2 import Template
 
 import config_store
+from profile_resolver import resolve_chat_profile
 
 os.environ["RAG_MODE"] = "false"  # hermetique: pas de preload RAG au import de main
 import main  # noqa: E402
+from core import chat_logs  # noqa: E402
+from core import chat as core_chat  # noqa: E402
 from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 from main import app
@@ -45,9 +48,14 @@ def llm_clients():
 
 @pytest.fixture
 def strict_llm_transport(monkeypatch, llm_clients):
-    monkeypatch.setattr(main, "API_URL", "https://llm.invalid/v1/chat/completions")
-    monkeypatch.setattr(main, "API_KEY", "llm-only-test-key")
+    monkeypatch.setattr(
+        main.chat_settings, "api_url", "https://llm.invalid/v1/chat/completions"
+    )
+    monkeypatch.setattr(main.chat_settings, "api_key", "llm-only-test-key")
+    # Les deux sources doivent rester cohérentes : la page rend la clé globale,
+    # la route valide la clé des settings.
     monkeypatch.setattr(main, "CHATBOT_ACCESS_KEY", "chat-only-test-key")
+    monkeypatch.setattr(main.chat_settings, "access_key", "chat-only-test-key")
     async_client = httpx.AsyncClient
 
     def install(expected_payload, response):
@@ -62,6 +70,8 @@ def strict_llm_transport(monkeypatch, llm_clients):
             assert json.loads(request.content) == expected_payload
             if isinstance(response, BaseException):
                 raise response
+            if callable(response):
+                return response(request)
             return response
 
         def create_client(*args, **kwargs):
@@ -75,7 +85,7 @@ def strict_llm_transport(monkeypatch, llm_clients):
             llm_clients.append(instance)
             return instance
 
-        monkeypatch.setattr(main.httpx, "AsyncClient", create_client)
+        monkeypatch.setattr(core_chat.httpx, "AsyncClient", create_client)
         return requests
 
     return install
@@ -259,7 +269,7 @@ def test_legacy_template_urls_respect_active_profiles(
 def demo_profiles(monkeypatch):
     monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", "profiles_demo.j2")
     monkeypatch.setattr(main, "CHATBOT_PROXY_URL", "/api/chat?existing=kept&type=999")
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     monkeypatch.setenv("MAX_PROFILES", "4")
     for profile_id in range(3, 10):
         assert config_store.create_profile(f"Demo {profile_id}").id == profile_id
@@ -464,7 +474,7 @@ def test_chat_non_streaming_response_preserves_content_verbatim(
 ):
     """Non-streaming answers are relayed unchanged: bracket markers and
     Markdown links must survive exactly like in the streaming passthrough."""
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     config_store.update_configs({"MODEL": "verbatim-test-model"})
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": False}
     requests = strict_llm_transport(
@@ -487,8 +497,8 @@ def test_chat_markdown_content_identical_in_streaming_and_non_streaming(
     """The same assistant content must reach the client identically in both
     modes: the SSE stream relays its deltas, the JSON response its content."""
     content = "Voir [la documentation](https://example.unistra.fr) pour [détails]."
-    monkeypatch.setattr(main, "RAG_MODE", False)
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
     model = config_store.get_config()["MODEL"]
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": True}
     strict_llm_transport(
@@ -496,9 +506,7 @@ def test_chat_markdown_content_identical_in_streaming_and_non_streaming(
         httpx.Response(
             200,
             headers={"Content-Type": "text/event-stream"},
-            stream=_ControlledSSE(
-                [_sse_delta(content), b"data: [DONE]\n\n"]
-            ),
+            stream=_ControlledSSE([_sse_delta(content), b"data: [DONE]\n\n"]),
         ),
     )
     sent = []
@@ -554,7 +562,7 @@ def test_chat_proxy(
     rag_enabled,
 ):
     config_store.update_configs({"MODEL": "primary-model", "MODEL_2": secondary_model})
-    monkeypatch.setattr(main, "RAG_MODE", rag_enabled)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", rag_enabled)
     mock_rag = _mock_rag(monkeypatch)
     messages = [
         {"role": "user", "content": "Première question"},
@@ -603,7 +611,7 @@ def test_chat_proxy(
     else:
         assert response.json() == answer
     if rag_enabled:
-        selected = main.resolve_chat_profile(model_type)
+        selected = resolve_chat_profile(model_type)
         mock_rag.inject_context_with_docs.assert_awaited_once_with(
             messages, selected.rag_type, selected.rag_config
         )
@@ -704,8 +712,8 @@ async def _call_chat_asgi(
 
 @pytest.fixture
 def sse_endpoint(strict_llm_transport, monkeypatch, tmp_path):
-    monkeypatch.setattr(main, "RAG_MODE", False)
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
     payload = {
         "messages": [{"role": "user", "content": "Question SSE"}],
         "stream": True,
@@ -826,7 +834,7 @@ def test_chat_sse_provider_interruption(
     assert llm_clients[0].is_closed
     llm_clients[0].aclose.assert_awaited_once()
 
-    (row,) = main.read_rich_rows(_today_log_file(tmp_path))
+    (row,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
     assert row[3] == "Partial answer"
     assert row[12] == (
         "upstream_timeout"
@@ -852,7 +860,7 @@ def test_chat_sse_provider_error_event_passthrough(sse_endpoint, tmp_path):
     # Characterization: passthrough also exposes provider diagnostics; no redaction policy exists.
     assert diagnostic.encode() in wire
 
-    (row,) = main.read_rich_rows(_today_log_file(tmp_path))
+    (row,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
     assert row[3] == ""
     assert row[12] == "upstream_stream_error"
 
@@ -861,7 +869,7 @@ def test_chat_sse_provider_error_event_passthrough(sse_endpoint, tmp_path):
 def test_chat_sse_client_interruption(
     sse_endpoint, llm_clients, interrupt, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
     chunks = [_sse_delta("Partial answer")]
     stream = _ClosingSSE(chunks, pause=True)
     payload, _ = sse_endpoint(stream)
@@ -897,7 +905,7 @@ def test_chat_sse_client_interruption(
             await asyncio.gather(task, return_exceptions=True)
 
     asyncio.run(scenario())
-    (row,) = main.read_rich_rows(_today_log_file(tmp_path))
+    (row,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
     assert row[3] == "Partial answer"
     assert row[12] == "stream_interrupted"
 
@@ -907,7 +915,7 @@ def test_chat_sse_client_interruption(
 def test_chat_proxy_transport_error(
     strict_llm_transport, llm_clients, monkeypatch, error_type, stream
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": stream}
     requests = strict_llm_transport(
         {**payload, "model": config_store.get_config()["MODEL"]},
@@ -949,7 +957,7 @@ def test_chat_proxy_transport_error(
     ],
 )
 def test_chat_conversation_errors_are_generic(strict_llm_transport, monkeypatch, body):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     requests = strict_llm_transport({}, httpx.Response(200, json={}))
     response = client.post(
         "/api/chat",
@@ -1015,7 +1023,7 @@ def _mock_rag(monkeypatch, reference="doc1"):
 
     mock_rag = MagicMock()
     mock_rag.inject_context_with_docs = AsyncMock(side_effect=inject_with_docs)
-    monkeypatch.setattr(main, "rag", mock_rag, raising=False)
+    monkeypatch.setattr(main.chat_service, "rag", mock_rag)
     return mock_rag
 
 
@@ -1028,9 +1036,9 @@ def _mock_llm_answer(content):
 def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
     import rag
 
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
     config_store.save_profile_reranker(1, (True, "ranker", 2, 9))
     docs = [
@@ -1052,7 +1060,7 @@ def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
     monkeypatch.setattr(rag, "get_agent", lambda *_: (agent, "test_table"))
 
     mock_client = _mock_upstream(_mock_llm_answer("Réponse RAG mockée [1]."))
-    with patch("main.httpx.AsyncClient", return_value=mock_client):
+    with patch("core.chat.httpx.AsyncClient", return_value=mock_client):
         response = client.post(
             "/api/chat",
             headers={"Authorization": f"Bearer {os.getenv('CHATBOT_ACCESS_KEY')}"},
@@ -1069,7 +1077,7 @@ def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
     agent.knowledge.search.assert_called_once_with("Bonjour")
     sent = mock_client.build_request.call_args.kwargs["json"]
     assert "question_id" not in sent
-    (record,) = main.read_rich_rows(_today_log_file(tmp_path))
+    (record,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
     assert record[1] == "  ex-1  "
     assert record[2:4] == ["Bonjour", "Réponse RAG mockée [1]."]
     contexts = json.loads(record[4])
@@ -1087,14 +1095,14 @@ def test_chat_proxy_rag_mode(monkeypatch, tmp_path):
         },
         {"source": None, "source_url": None, "page": None, "chunk": None},
     ]
-    metrics = dict(zip(main.RICH_LOG_COLUMNS, record, strict=True))
+    metrics = dict(zip(chat_logs.RICH_LOG_COLUMNS, record, strict=True))
     assert metrics["retrieval_k"] == "9"
     assert metrics["retrieved_count"] == "2"
 
 
 def test_chat_proxy_rejects_non_string_question_id(monkeypatch, tmp_path):
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
-    with patch("main.httpx.AsyncClient") as upstream:
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    with patch("core.chat.httpx.AsyncClient") as upstream:
         response = client.post(
             "/api/chat",
             headers={"Authorization": f"Bearer {os.getenv('CHATBOT_ACCESS_KEY')}"},
@@ -1105,15 +1113,15 @@ def test_chat_proxy_rejects_non_string_question_id(monkeypatch, tmp_path):
         )
     assert response.status_code == 422
     upstream.assert_not_called()
-    (record,) = main.read_rich_rows(_today_log_file(tmp_path))
+    (record,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
     assert record[12] == "http_422"
 
 
 def test_chat_proxy_rag_type2(monkeypatch):
-    monkeypatch.setattr(main, "RAG_MODE", True)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
     mock_rag = _mock_rag(monkeypatch)
     mock_client = _mock_upstream(_mock_llm_answer("Réponse profil 2."))
-    with patch("main.httpx.AsyncClient") as mock_client_cls:
+    with patch("core.chat.httpx.AsyncClient") as mock_client_cls:
         mock_client_cls.return_value = mock_client
         response = client.post(
             "/api/chat?type=2",
@@ -1127,7 +1135,7 @@ def test_chat_proxy_rag_type2(monkeypatch):
 
 
 def test_chat_proxy_rag_streaming(monkeypatch):
-    monkeypatch.setattr(main, "RAG_MODE", True)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
     mock_rag = _mock_rag(monkeypatch)
     chunks = [
         b'data: {"choices": [{"delta": {"content": "Bon"}}]}\n\n',
@@ -1135,7 +1143,7 @@ def test_chat_proxy_rag_streaming(monkeypatch):
         b"data: [DONE]\n\n",
     ]
     mock_client = _mock_upstream(_sse_response(chunks))
-    with patch("main.httpx.AsyncClient") as mock_client_cls:
+    with patch("core.chat.httpx.AsyncClient") as mock_client_cls:
         mock_client_cls.return_value = mock_client
         response = client.post(
             "/api/chat",
@@ -1159,7 +1167,7 @@ def test_chat_proxy_rag_streaming(monkeypatch):
 def test_chat_proxy_reads_updated_sqlite_models(
     monkeypatch, model_type, stream, rag_enabled
 ):
-    monkeypatch.setattr(main, "RAG_MODE", rag_enabled)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", rag_enabled)
     mock_rag = _mock_rag(monkeypatch) if rag_enabled else None
     if stream:
         response = _sse_response([b"data: [DONE]\n\n"])
@@ -1169,12 +1177,12 @@ def test_chat_proxy_reads_updated_sqlite_models(
     key = "MODEL_2" if model_type == "2" else "MODEL"
     monkeypatch.setenv(key, "environment-model")
 
-    with patch("main.httpx.AsyncClient", return_value=upstream):
+    with patch("core.chat.httpx.AsyncClient", return_value=upstream):
         for model in ("sqlite-model-v1", "sqlite-model-v2"):
             config_store.update_config(key, model)
             result = client.post(
                 f"/api/chat?type={model_type}",
-                headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+                headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
                 json={
                     "messages": [{"role": "user", "content": "Question"}],
                     "model": "client-model",
@@ -1195,10 +1203,10 @@ def test_chat_proxy_empty_second_model_falls_back_to_first():
     config_store.update_config("MODEL_2", "")
     upstream = _mock_upstream(_mock_llm_answer("Answer"))
 
-    with patch("main.httpx.AsyncClient", return_value=upstream):
+    with patch("core.chat.httpx.AsyncClient", return_value=upstream):
         response = client.post(
             "/api/chat?type=2",
-            headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+            headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
             json={"messages": [{"role": "user", "content": "Question"}]},
         )
 
@@ -1281,13 +1289,13 @@ def test_chat_profile_selection_and_authorization(monkeypatch, model_type):
     assert inactive.id == 3
     url = "/api/chat" if model_type is None else f"/api/chat?type={model_type}"
     upstream = _mock_upstream(_mock_llm_answer("Answer"))
-    with patch("main.httpx.AsyncClient", return_value=upstream):
+    with patch("core.chat.httpx.AsyncClient", return_value=upstream):
         denied = client.post(url, json={"messages": [{"role": "user", "content": "Q"}]})
         assert denied.status_code == 401
         assert upstream.build_request.call_count == 0
         response = client.post(
             url,
-            headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+            headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
             json={"messages": [{"role": "user", "content": "Question"}]},
         )
     if model_type in (None, "", "1", "2"):
@@ -1308,10 +1316,10 @@ def test_chat_profile_selection_and_authorization(monkeypatch, model_type):
 def test_chat_rejects_inactive_historical_profile(monkeypatch):
     monkeypatch.setenv("MAX_PROFILES", "1")
     config_store.initialize_database()
-    with patch("main.httpx.AsyncClient") as upstream:
+    with patch("core.chat.httpx.AsyncClient") as upstream:
         response = client.post(
             "/api/chat?type=2",
-            headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+            headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
             json={"messages": [{"role": "user", "content": "Q"}]},
         )
     assert response.status_code == 404
@@ -1330,10 +1338,10 @@ def test_chat_refuses_inconsistent_activation_policy(monkeypatch, policy):
             "list_profiles",
             lambda: [replace(profile, is_active=False) for profile in profiles],
         )
-    with patch("main.httpx.AsyncClient") as upstream:
+    with patch("core.chat.httpx.AsyncClient") as upstream:
         response = client.post(
             "/api/chat",
-            headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+            headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
             json={"messages": [{"role": "user", "content": "Q"}]},
         )
     assert response.status_code == 503
@@ -1352,8 +1360,8 @@ def test_dynamic_profile_rag_uses_shared_corpus_and_own_settings(
     monkeypatch.setenv(
         "RAG_DOCS_DIR_2", str(tmp_path / "docs2") if context_id == 2 else ""
     )
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_DOCS_DIR", str(tmp_path / "docs1"))
     monkeypatch.setattr(
         rag, "RAG_DOCS_DIR_2", str(tmp_path / "docs2") if context_id == 2 else ""
@@ -1451,14 +1459,14 @@ def test_dynamic_profile_cannot_silently_fall_back_to_another_rag_corpus(
         config_store.update_profile(profile.id, {"rag_context_profile_id": profile.id})
     config_store.set_active_profiles([1, 2, profile.id])
     monkeypatch.setenv("RAG_DOCS_DIR_2", "")
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", "")
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(tmp_path / "indexes"))
-    with patch("main.httpx.AsyncClient") as upstream:
+    with patch("core.chat.httpx.AsyncClient") as upstream:
         response = client.post(
             f"/api/chat?type={profile.id}",
-            headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+            headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
             json={"messages": [{"role": "user", "content": "Q"}], "stream": stream},
         )
     assert response.status_code == 503
@@ -1475,7 +1483,7 @@ def test_proxy_ignores_unavailable_rag_context(
     profile = config_store.create_profile("Dynamic", source_profile_id=2)
     config_store.set_active_profiles([1, 2, profile.id])
     monkeypatch.setenv("RAG_DOCS_DIR_2", "")
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     mock_rag = _mock_rag(monkeypatch)
     messages = [{"role": "user", "content": "Question"}]
     upstream = (
@@ -1529,8 +1537,8 @@ def test_dynamic_profile_keeps_one_snapshot_through_inflight_changes(
     import rag_index
 
     monkeypatch.setenv("MAX_PROFILES", "3")
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
     monkeypatch.setattr(rag, "RAG_NO_DOCS_MESSAGE", "No references")
     monkeypatch.setattr(rag, "RAG_CONTEXT_HEADER", "References:")
@@ -1613,8 +1621,8 @@ def test_second_rag_profile_uses_effective_model(
     docs1.mkdir()
     docs2.mkdir()
     corpus_paths(docs1=docs1, docs2=docs2)
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_DOCS_DIR", str(docs1))
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", str(docs2))
     monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
@@ -1640,14 +1648,14 @@ def test_second_rag_profile_uses_effective_model(
         patch.object(
             rag_index, "_build_knowledge", return_value=knowledge
         ) as build_knowledge,
-        patch("main.httpx.AsyncClient", return_value=upstream),
+        patch("core.chat.httpx.AsyncClient", return_value=upstream),
     ):
         for primary_model in ("primary-v1", "primary-v2"):
             config_store.update_config("MODEL", primary_model)
             expected_model = secondary_model or primary_model
             result = client.post(
                 f"/api/chat?type={model_type}",
-                headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+                headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
                 json={
                     "messages": [{"role": "user", "content": "Question"}],
                     "stream": stream,
@@ -1698,8 +1706,8 @@ def test_chat_proxy_preserves_config_snapshot_during_rag(monkeypatch):
 
     config_store.update_config("MODEL", "model-v1")
     config_store.update_config("RAG_SYSTEM_PROMPT", "prompt-v1")
-    monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag", rag, raising=False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", True)
+    monkeypatch.setattr(main.chat_service, "rag", rag)
     monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
 
     def search(query):
@@ -1712,11 +1720,11 @@ def test_chat_proxy_preserves_config_snapshot_during_rag(monkeypatch):
     monkeypatch.setattr(rag, "get_agent", lambda model_type, config: (agent, "table"))
     upstream = _mock_upstream(_mock_llm_answer("Answer"))
 
-    with patch("main.httpx.AsyncClient", return_value=upstream):
+    with patch("core.chat.httpx.AsyncClient", return_value=upstream):
         for version in ("v1", "v2"):
             response = client.post(
                 "/api/chat",
-                headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+                headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
                 json={"messages": [{"role": "user", "content": "Question"}]},
             )
 
@@ -1736,7 +1744,7 @@ def test_config_api_updates_chat_without_restart(
     monkeypatch, model_type, stream, rag_enabled
 ):
     monkeypatch.setenv("ADMIN_API_TOKEN", "configuration-admin-token")
-    monkeypatch.setattr(main, "RAG_MODE", rag_enabled)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", rag_enabled)
     if rag_enabled:
         import rag
         import rag_index
@@ -1748,7 +1756,7 @@ def test_config_api_updates_chat_without_restart(
         )
         knowledge = MagicMock()
         knowledge.search = MagicMock(return_value=[])
-        monkeypatch.setattr(main, "rag", rag, raising=False)
+        monkeypatch.setattr(main.chat_service, "rag", rag)
         monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", "./documents2")
         monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
         monkeypatch.setattr(rag, "_profiles", {})
@@ -1766,7 +1774,7 @@ def test_config_api_updates_chat_without_restart(
     response = _sse_response(chunks) if stream else _mock_llm_answer("Answer")
     upstream = _mock_upstream(response)
 
-    with patch("main.httpx.AsyncClient", return_value=upstream):
+    with patch("core.chat.httpx.AsyncClient", return_value=upstream):
         for version in ("v1", "v2"):
             changes = {
                 "MODEL": f"primary-{version}",
@@ -1784,7 +1792,7 @@ def test_config_api_updates_chat_without_restart(
 
             result = client.post(
                 f"/api/chat?type={model_type}",
-                headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
+                headers={"Authorization": f"Bearer {main.chat_settings.access_key}"},
                 json={
                     "messages": [{"role": "user", "content": "Question"}],
                     "stream": stream,
@@ -1817,7 +1825,7 @@ def test_config_api_updates_chat_without_restart(
 def test_chat_proxy_upstream_error(
     strict_llm_transport, llm_clients, monkeypatch, status, stream
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     config_store.update_config("MODEL", "primary-model")
     messages = [{"role": "user", "content": "Bonjour"}]
     requests = strict_llm_transport(
@@ -1843,7 +1851,7 @@ def test_chat_proxy_upstream_error(
 def test_chat_proxy_malformed_upstream_is_generic(
     strict_llm_transport, llm_clients, monkeypatch
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     payload = {"messages": [{"role": "user", "content": "Question"}]}
     requests = strict_llm_transport(
         {**payload, "model": config_store.get_config()["MODEL"]},
@@ -1867,7 +1875,7 @@ def test_chat_proxy_malformed_upstream_is_generic(
 def test_chat_http_client_closes_on_failure(
     strict_llm_transport, llm_clients, monkeypatch, stream, stage
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     client_type = httpx.AsyncClient
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": stream}
     failure = (
@@ -1902,7 +1910,7 @@ def test_chat_http_client_closes_on_failure(
 def test_chat_http_client_closes_unread_provider_error(
     strict_llm_transport, llm_clients, monkeypatch
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     stream = _ClosingSSE([b"private diagnostic"])
     upstream = httpx.Response(500, stream=stream)
     payload = {"messages": [{"role": "user", "content": "Question"}], "stream": True}
@@ -1942,7 +1950,7 @@ def test_chat_http_client_closes_on_asgi_send_failure(
 def test_chat_http_client_closes_if_response_close_fails(
     strict_llm_transport, llm_clients, monkeypatch
 ):
-    monkeypatch.setattr(main, "RAG_MODE", False)
+    monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     stream = _ClosingSSE([b"private diagnostic"])
 
     async def fail_close():
@@ -1965,14 +1973,52 @@ def test_chat_http_client_closes_if_response_close_fails(
     llm_clients[0].aclose.assert_awaited_once()
 
 
+def test_chat_cancellation_during_upstream_send_closes_client_and_logs(
+    strict_llm_transport, monkeypatch, tmp_path, llm_clients
+):
+    """Ownership phase 1: cancellation while open_upstream sends must close the
+    client under a shielded scope and log request_interrupted — before any
+    streaming response could take ownership of the connection."""
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    payload = {"messages": [{"role": "user", "content": "Question"}], "stream": False}
+    original_close = httpx.AsyncClient.aclose
+
+    async def close_with_checkpoint(client):
+        await anyio.lowlevel.checkpoint()
+        await original_close(client)
+
+    monkeypatch.setattr(httpx.AsyncClient, "aclose", close_with_checkpoint)
+
+    async def exercise_cancelled_request():
+        with anyio.CancelScope() as scope:
+
+            async def cancel_during_send(_request):
+                scope.cancel()
+                await anyio.lowlevel.checkpoint()
+                pytest.fail("The upstream send should have been cancelled")
+
+            requests = strict_llm_transport(
+                {**payload, "model": config_store.get_config()["MODEL"]},
+                cancel_during_send,
+            )
+            with pytest.raises(asyncio.CancelledError):
+                await _call_chat_asgi(payload, [])
+            assert len(requests) == 1
+
+    asyncio.run(exercise_cancelled_request())
+    assert llm_clients[0].is_closed
+    (row,) = chat_logs.read_rich_rows(_today_log_file(tmp_path))
+    assert row[12] == "request_interrupted"
+
+
 def _csv_log_failure(monkeypatch):
     def boom(log):
         raise OSError("écriture CSV impossible")
 
-    monkeypatch.setattr(main, "log_to_csv", boom)
+    monkeypatch.setattr(chat_logs, "log_to_csv", boom)
 
 
-@patch("main.httpx.AsyncClient")
+@patch("core.chat.httpx.AsyncClient")
 def test_chat_proxy_csv_log_failure(mock_client_cls, monkeypatch):
     _csv_log_failure(monkeypatch)
     mock_client = _mock_upstream(_mock_llm_answer("Réponse."))
@@ -1987,7 +2033,7 @@ def test_chat_proxy_csv_log_failure(mock_client_cls, monkeypatch):
     assert response.json()["choices"][0]["message"]["content"] == "Réponse."
 
 
-@patch("main.httpx.AsyncClient")
+@patch("core.chat.httpx.AsyncClient")
 def test_chat_proxy_streaming_csv_log_failure(mock_client_cls, monkeypatch):
     _csv_log_failure(monkeypatch)
     chunks = [
@@ -2011,7 +2057,7 @@ def _today_log_file(base_dir):
 
 
 def _make_log(question, answer, **kwargs):
-    return main.ChatLog(
+    return chat_logs.ChatLog(
         request_id=kwargs.pop("request_id", "req-test"),
         question=question,
         answer=answer,
@@ -2022,12 +2068,12 @@ def _make_log(question, answer, **kwargs):
 
 def test_log_to_csv_new_file(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
-    monkeypatch.setattr(main, "LOG_DIR", str(log_dir))
-    main.log_to_csv(_make_log("Question ?", "Réponse."))
+    monkeypatch.setenv("LOG_DIR", str(log_dir))
+    chat_logs.log_to_csv(_make_log("Question ?", "Réponse."))
     with _today_log_file(log_dir).open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     assert len(rows) == 4
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     data_row = rows[1]
     assert data_row[2] == "Question ?"
     assert data_row[3] == "Réponse."
@@ -2037,7 +2083,7 @@ def test_log_to_csv_new_file(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("line_ending", ["\n", "\r\n"], ids=["lf", "crlf"])
 def test_log_to_csv_appends_and_updates_stats(tmp_path, monkeypatch, line_ending):
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
     exchanges = [
         ('Q1, "inscription" ?', 'A1, "première réponse".'),
         (
@@ -2049,11 +2095,11 @@ def test_log_to_csv_appends_and_updates_stats(tmp_path, monkeypatch, line_ending
     ]
     previous_entries = []
     for count, (question, answer) in enumerate(exchanges, 1):
-        main.log_to_csv(_make_log(question, answer))
+        chat_logs.log_to_csv(_make_log(question, answer))
 
         with _today_log_file(tmp_path).open(encoding="utf-8", newline="") as f:
             rows = list(csv.reader(f))
-        assert rows[0] == main.RICH_LOG_COLUMNS
+        assert rows[0] == chat_logs.RICH_LOG_COLUMNS
         assert rows[-2:] == [
             [],
             ["#STATS", "Nombre requêtes utilisateur", str(count)],
@@ -2067,13 +2113,13 @@ def test_log_to_csv_appends_and_updates_stats(tmp_path, monkeypatch, line_ending
 def test_log_to_csv_concurrent_writes(tmp_path, monkeypatch):
     import threading
 
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
     n_threads = 10
     barrier = threading.Barrier(n_threads)
 
     def worker(i):
         barrier.wait()
-        main.log_to_csv(_make_log(f"Q{i}", f"A{i}", request_id=f"req-{i}"))
+        chat_logs.log_to_csv(_make_log(f"Q{i}", f"A{i}", request_id=f"req-{i}"))
 
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
     for t in threads:
@@ -2083,7 +2129,7 @@ def test_log_to_csv_concurrent_writes(tmp_path, monkeypatch):
 
     with _today_log_file(tmp_path).open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     assert rows[-1] == ["#STATS", "Nombre requêtes utilisateur", str(n_threads)]
     data_rows = rows[1:-2]
     assert len(data_rows) == n_threads
@@ -2100,11 +2146,11 @@ def test_log_to_csv_migrates_legacy_rows(tmp_path, monkeypatch):
         "Timestamp,User,Assistant\n2026-01-01 10:00:00,Ancienne question,Ancienne réponse.\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(main, "LOG_DIR", str(log_dir))
-    main.log_to_csv(_make_log("Nouvelle question", "Nouvelle réponse."))
+    monkeypatch.setenv("LOG_DIR", str(log_dir))
+    chat_logs.log_to_csv(_make_log("Nouvelle question", "Nouvelle réponse."))
     with csv_file.open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     assert len(rows) == 5
     legacy_row = rows[1]
     assert legacy_row[2] == "Ancienne question"
@@ -2118,8 +2164,8 @@ def test_log_to_csv_migrates_legacy_rows(tmp_path, monkeypatch):
 
 def test_log_to_csv_rag_fields(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
-    monkeypatch.setattr(main, "LOG_DIR", str(log_dir))
-    log = main.ChatLog(
+    monkeypatch.setenv("LOG_DIR", str(log_dir))
+    log = chat_logs.ChatLog(
         request_id="req-123",
         question="Q RAG",
         answer="A RAG",
@@ -2137,7 +2183,7 @@ def test_log_to_csv_rag_fields(tmp_path, monkeypatch):
         timestamp="2026-11-23T12:00:00+00:00",
         latency_ms=1500,
     )
-    main.log_to_csv(log)
+    chat_logs.log_to_csv(log)
     with _today_log_file(log_dir).open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     data_row = rows[1]
@@ -2162,8 +2208,8 @@ def test_log_to_csv_rag_fields(tmp_path, monkeypatch):
 
 def test_log_to_csv_task_error(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
-    monkeypatch.setattr(main, "LOG_DIR", str(log_dir))
-    log = main.ChatLog(
+    monkeypatch.setenv("LOG_DIR", str(log_dir))
+    log = chat_logs.ChatLog(
         request_id="req-err",
         question="Q erreur",
         answer="",
@@ -2171,7 +2217,7 @@ def test_log_to_csv_task_error(tmp_path, monkeypatch):
         timestamp="2026-11-23T12:00:00+00:00",
         latency_ms=500,
     )
-    main.log_to_csv(log)
+    chat_logs.log_to_csv(log)
     with _today_log_file(log_dir).open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     data_row = rows[1]

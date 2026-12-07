@@ -27,6 +27,7 @@ import rag_admin
 import rag_index
 import config_store
 import main
+from core import chat_logs
 from main import app
 from routers.rag_admin import admin_rag_router
 
@@ -3396,8 +3397,8 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             profile_id, (reranking, "test-reranker", 10, 10)
         )
     config_store.update_profile(2, {"rag_context_profile_id": 1})
-    monkeypatch.setattr(main, "rag", rag, raising=False)
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setattr(main.chat_service, "rag", rag)
+    monkeypatch.setenv("LOG_DIR", str(tmp_path / "logs"))
     rag_index.bootstrap_if_needed("1", str(docs1))
 
     table = lancedb.connect(rag_index.LANCEDB_PATH).open_table("rag_profile_1")
@@ -3440,7 +3441,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
 
     for profile in ("1", "2"):
         selected = resolve_chat_profile(profile)
-        log = main.ChatLog(
+        log = chat_logs.ChatLog(
             request_id=f"request-{profile}",
             question="Inscription",
             answer="Réponse complète.",
@@ -3449,7 +3450,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             rag_mode=True,
         )
         messages = asyncio.run(
-            main._inject_chat_context(
+            main.chat_service.inject_rag_context(
                 [{"role": "user", "content": log.question}], selected, log, profile
             )
         )
@@ -3477,13 +3478,13 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             )
         else:
             assert not any(endpoint == "/v1/rerank" for endpoint, _ in requests)
-        main.log_to_csv(log)
+        chat_logs.log_to_csv(log)
 
     csv_path = next((tmp_path / "logs").glob("*.csv"))
-    rows = main.read_rich_rows(csv_path)
+    rows = chat_logs.read_rich_rows(csv_path)
     assert len(rows) == 2
     for row in rows:
-        record = dict(zip(main.RICH_LOG_COLUMNS, row, strict=True))
+        record = dict(zip(chat_logs.RICH_LOG_COLUMNS, row, strict=True))
         contexts = json.loads(record["retrieved_contexts"])
         sources = json.loads(record["retrieved_sources"])
         assert len(contexts) == len(sources) == len(payloads)

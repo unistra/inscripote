@@ -418,7 +418,7 @@ def test_startup_bootstraps_unique_active_contexts_and_recovers_inactive_ones(
     ]
     preload_mock.assert_called_once_with()
     if bootstrap_fails:
-        with patch.object(main.httpx, "AsyncClient") as upstream:
+        with patch("core.chat.httpx.AsyncClient") as upstream:
             response = TestClient(namespace["app"]).post(
                 f"/api/chat?type={shared.id}",
                 headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},
