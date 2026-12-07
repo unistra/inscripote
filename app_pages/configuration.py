@@ -7,7 +7,7 @@ import streamlit as st
 
 from utils import api_client
 from utils.live_text_area import live_text_area
-from utils.profile_names import normalize_profile_name
+from shared.profile_names import normalize_profile_name
 from utils.rag_model_ui import select_rag_model
 from utils.profiles_ui import (
     load_profiles,

@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from utils import api_client
-from utils.settings import upload_limit_mb
+from shared.settings import upload_limit_mb
 from utils.rag_model_ui import select_rag_model
 from utils.profiles_ui import (
     load_profiles,

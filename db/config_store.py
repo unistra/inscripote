@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-from utils.profile_names import normalize_profile_name
+from shared.profile_names import normalize_profile_name
 
 _DEFAULTS = {
     "MODEL": "",

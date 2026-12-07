@@ -12,7 +12,7 @@ from db import config_store
 from core.rag import index
 from core.rag.contexts import ContextUnavailableError as ContextUnavailableError
 from core.rag.contexts import context_id, resolve_profile_context
-from utils.settings import upload_limit_mb
+from shared.settings import upload_limit_mb
 from core.async_workers import run_blocking
 
 ALLOWED_EXTENSIONS = {".txt", ".md", ".rst", ".pdf", ".docx", ".xlsx", ".xls"}
