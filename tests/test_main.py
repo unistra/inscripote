@@ -98,7 +98,9 @@ def test_health():
 
 
 def test_read_index(monkeypatch):
-    monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", "inscripote.j2")
+    monkeypatch.setattr(
+        main.public_pages_settings, "index_template_file", "inscripote.j2"
+    )
     response = client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
@@ -157,7 +159,7 @@ def _rendered_context(response: httpx.Response) -> dict[str, object]:
     ],
 )
 def test_legacy_template_widget_configuration(monkeypatch, template):
-    monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", template)
+    monkeypatch.setattr(main.public_pages_settings, "index_template_file", template)
     monkeypatch.setattr(main, "CHATBOT_PROXY_URL", "/api/chat")
     monkeypatch.setattr(main, "CHATBOT_ACCESS_KEY", "template-chat-key")
     response = client.get("/")
@@ -209,7 +211,7 @@ def test_legacy_template_urls_respect_active_profiles(
 
     # Exercise the rendered URLs against FastAPI, without loading the CDN widget.
     for template in ("index.j2", "moodle.j2"):
-        monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", template)
+        monkeypatch.setattr(main.public_pages_settings, "index_template_file", template)
         page = client.get("/")
         assert page.status_code == 200
         if template == "index.j2":
@@ -267,7 +269,9 @@ def test_legacy_template_urls_respect_active_profiles(
 
 @pytest.fixture
 def demo_profiles(monkeypatch):
-    monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", "profiles_demo.j2")
+    monkeypatch.setattr(
+        main.public_pages_settings, "index_template_file", "profiles_demo.j2"
+    )
     monkeypatch.setattr(main, "CHATBOT_PROXY_URL", "/api/chat?existing=kept&type=999")
     monkeypatch.setattr(main.chat_settings, "rag_mode", False)
     monkeypatch.setenv("MAX_PROFILES", "4")
@@ -393,7 +397,9 @@ def test_profiles_demo_without_active_profiles(demo_profiles, monkeypatch):
 
 
 def test_profiles_demo_requires_explicit_template_selection(monkeypatch):
-    monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", "inscripote.j2")
+    monkeypatch.setattr(
+        main.public_pages_settings, "index_template_file", "inscripote.j2"
+    )
     with patch.object(
         config_store,
         "list_profiles",
@@ -2228,7 +2234,7 @@ def test_log_to_csv_task_error(tmp_path, monkeypatch):
 
 @pytest.fixture
 def public_page_admin(monkeypatch):
-    monkeypatch.setattr(main, "INDEX_TEMPLATE_FILE", "index.j2")
+    monkeypatch.setattr(main.public_pages_settings, "index_template_file", "index.j2")
     monkeypatch.setattr(main, "BOT_NAME", "Nom de l’installation")
     monkeypatch.setattr(main, "CHATBOT_ACCESS_KEY", "public-key-example")
     return {"Authorization": f"Bearer {os.environ['ADMIN_API_TOKEN']}"}

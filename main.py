@@ -1,12 +1,10 @@
 import os
-import asyncio
 import logging
 from contextlib import asynccontextmanager
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
 from dotenv import load_dotenv
 from datetime import datetime
@@ -45,19 +43,12 @@ config_store.initialize_database(validate_startup=True)
 from api.routes.logs_admin import logs_admin_router  # noqa: E402
 from api.routes.config_admin import config_admin_router  # noqa: E402
 from api.routes.profiles_admin import profiles_admin_router  # noqa: E402
-from api.common import ConfigRoute, storage_errors  # noqa: E402
 from core.chat import ChatService, ChatSettings  # noqa: E402
 from api.routes.chat import create_chat_router  # noqa: E402
-from api.auth import require_admin  # noqa: E402
-from core.public_page import (  # noqa: E402
-    PREVIEW_SCROLL_HASH,
-    PREVIEW_SCROLL_SCRIPT,
-    PageDraft,
-    PreviewSection,
-    PublicPage,
-    bundled_images,
-    initial_page,
-    page_context,
+from api.routes.public_pages import (  # noqa: E402
+    PublicPagesSettings,
+    create_admin_pages_router,
+    create_public_pages_router,
 )
 
 
@@ -199,6 +190,16 @@ def _template_context(welcome_message: str = CHATBOT_WELCOME_MESSAGE) -> dict:
     }
 
 
+public_pages_settings = PublicPagesSettings(
+    templates=templates,
+    template_context=_template_context,
+    index_template_file=INDEX_TEMPLATE_FILE,
+    customizable_template=CUSTOMIZABLE_TEMPLATE,
+    welcome_message=CHATBOT_WELCOME_MESSAGE,
+    rag_mode=RAG_MODE,
+)
+
+
 # Serve static files (CSS, JS) from the 'static' directory
 # These mounts must be after specific routes like /api/chat
 app.mount("/images", StaticFiles(directory="static/images"), name="images")
@@ -211,194 +212,14 @@ async def health():
     return {"status": True}
 
 
-def _public_page_settings(context: dict) -> PageDraft:
-    revision, content = config_store.get_public_page()
-    page = PublicPage.model_validate_json(content) if content else initial_page(context)
-    return PageDraft(revision=revision, page=page)
-
-
-def _require_customizable_template() -> None:
-    if INDEX_TEMPLATE_FILE != CUSTOMIZABLE_TEMPLATE:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Le gabarit {CUSTOMIZABLE_TEMPLATE} doit être actif.",
-        )
-
-
-public_page_router = APIRouter(
-    prefix="/api/admin/public-page",
-    dependencies=[Depends(require_admin)],
-    route_class=ConfigRoute,
-)
-
-
-@public_page_router.get("")
-def admin_read_public_page() -> dict:
-    if INDEX_TEMPLATE_FILE != CUSTOMIZABLE_TEMPLATE:
-        return {"template": INDEX_TEMPLATE_FILE}
-    with storage_errors():
-        context = _template_context()
-        draft = _public_page_settings(context)
-        return {
-            "template": INDEX_TEMPLATE_FILE,
-            "images": bundled_images(),
-            "defaults": initial_page(context).model_dump(),
-            **draft.model_dump(),
-        }
-
-
-@public_page_router.post(
-    "/preview",
-    response_class=HTMLResponse,
-    responses={
-        409: {"description": "Le gabarit actif ne permet pas la personnalisation."}
-    },
-)
-def admin_preview_public_page(
-    page: PublicPage, section: PreviewSection = "header"
-) -> HTMLResponse:
-    _require_customizable_template()
-    with storage_errors():
-        profiles = config_store.list_profiles(active_only=True)
-    context = _template_context()
-    context.pop("CHATBOT_ACCESS_KEY")
-    context.pop("CHATBOT_PROXY_URL")
-    context.update(page_context(page, profiles, None, preview=True))
-    if section != "header":
-        context.update(
-            PREVIEW_ANCHOR=f"appearance-{section}",
-            PREVIEW_SCROLL_HASH=PREVIEW_SCROLL_HASH,
-            PREVIEW_SCROLL_SCRIPT=PREVIEW_SCROLL_SCRIPT,
-        )
-    return HTMLResponse(
-        templates.env.get_template(CUSTOMIZABLE_TEMPLATE).render(context)
-    )
-
-
-@public_page_router.put(
-    "",
-    responses={
-        409: {
-            "description": (
-                "Le gabarit actif ne permet pas la personnalisation ou la page "
-                "a été publiée depuis une autre session."
-            )
-        }
-    },
-)
-def admin_publish_public_page(draft: PageDraft) -> PageDraft:
-    _require_customizable_template()
-    with storage_errors():
-        try:
-            revision = config_store.publish_public_page(
-                draft.revision, draft.page.model_dump_json()
-            )
-        except config_store.PublicPageConflictError as error:
-            raise HTTPException(
-                status_code=409,
-                detail="La page a été publiée ailleurs. Rechargez la version publiée.",
-            ) from error
-    return draft.model_copy(update={"revision": revision})
-
-
-@app.get("/")
-async def read_index(request: Request):
-    """Serves the main index.html file."""
-    context = _template_context()
-    if INDEX_TEMPLATE_FILE == CUSTOMIZABLE_TEMPLATE:
-        with storage_errors():
-            draft = await asyncio.to_thread(_public_page_settings, context)
-            active = await asyncio.to_thread(
-                config_store.list_profiles, active_only=True
-            )
-        context.update(
-            page_context(draft.page, active, request.query_params.get("profile"))
-        )
-    elif INDEX_TEMPLATE_FILE == "profiles_demo.j2":
-        with storage_errors():
-            active = await asyncio.to_thread(
-                config_store.list_profiles, active_only=True
-            )
-        selected = next(
-            (
-                profile.id
-                for profile in active
-                if str(profile.id) == request.query_params.get("profile")
-            ),
-            active[0].id if active else None,
-        )
-        context.update(
-            DEMO_PROFILES=[
-                {"id": profile.id, "label": profile.label} for profile in active
-            ],
-            DEMO_SELECTED_PROFILE=selected,
-            DEMO_STREAM=request.query_params.get("stream") != "false",
-        )
-    return templates.TemplateResponse(
-        request=request, name=INDEX_TEMPLATE_FILE, context=context
-    )
-
-
-@app.get("/inscripote")
-async def read_inscripote_fr(request: Request):
-    """Serves the French version of Inscripote."""
-    return templates.TemplateResponse(
-        request=request, name="inscripote.j2", context=_template_context()
-    )
-
-
-@app.get("/accueil_international")
-async def read_accueil_international_fr(request: Request):
-    """Serves the French version of the International Welcome chatbot."""
-    return templates.TemplateResponse(
-        request=request, name="accueil_international.j2", context=_template_context()
-    )
-
-
-@app.get("/accueil_international_en")
-async def read_accueil_international_en(request: Request):
-    """Serves the English version of the International Welcome chatbot."""
-    english_welcome_message = (
-        CHATBOT_WELCOME_MESSAGE.replace("Bonjour", "Hello")
-        .replace("comment puis-je vous aider ?", "how can I help you?")
-        .replace(
-            "Merci de ne pas renseigner de données à caractère personnel.",
-            "Please do not provide any personal data.",
-        )
-    )
-    return templates.TemplateResponse(
-        request=request,
-        name="accueil_international_en.j2",
-        context=_template_context(english_welcome_message),
-    )
-
-
 if RAG_MODE:
     app.include_router(admin_rag_router)
 app.include_router(chat_router)
 app.include_router(logs_admin_router)
 app.include_router(config_admin_router)
-app.include_router(public_page_router)
+app.include_router(create_public_pages_router(public_pages_settings))
+app.include_router(create_admin_pages_router(public_pages_settings))
 app.include_router(profiles_admin_router)
-
-
-@app.get(
-    "/api/admin/verify",
-    responses={
-        401: {
-            "description": (
-                "Authorization header missing or malformed, or invalid admin token."
-            )
-        }
-    },
-)
-async def verify_admin(request: Request):
-    require_admin(request)
-    return {
-        "status": "ok",
-        "rag_mode": RAG_MODE,
-        "public_page_editable": INDEX_TEMPLATE_FILE == CUSTOMIZABLE_TEMPLATE,
-    }
 
 
 # To run the server, use the command:
