@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from db.config_store import Profile
 
-STATIC = Path(__file__).parent / "static"
+STATIC = Path(__file__).resolve().parent.parent / "static"
 IMAGE_LIMIT = 1024 * 1024
 BLOCK_LIMIT = 20
 MIN_LOGO_HEIGHT = 24

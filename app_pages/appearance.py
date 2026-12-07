@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx
 import streamlit as st
 
-from public_page import (
+from core.public_page import (
     BLOCK_LIMIT,
     FONT_FAMILIES,
     IMAGE_LIMIT,

@@ -49,7 +49,7 @@ from routers.config_common import ConfigRoute, storage_errors  # noqa: E402
 from core.chat import ChatService, ChatSettings  # noqa: E402
 from api.routes.chat import create_chat_router  # noqa: E402
 from admin_auth import require_admin  # noqa: E402
-from public_page import (  # noqa: E402
+from core.public_page import (  # noqa: E402
     PREVIEW_SCROLL_HASH,
     PREVIEW_SCROLL_SCRIPT,
     PageDraft,

@@ -16,7 +16,7 @@ import anyio
 import httpx
 
 from core.chat_logs import ChatLog
-from profile_resolver import ChatProfile, resolve_chat_profile
+from core.profiles import ChatProfile, resolve_chat_profile
 
 UPSTREAM_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 

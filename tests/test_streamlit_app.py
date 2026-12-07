@@ -5797,7 +5797,7 @@ def test_configuration_shows_message_without_a_reranker_model(
 
 @pytest.fixture
 def public_page_editor(app, monkeypatch):
-    from public_page import initial_page
+    from core.public_page import initial_page
 
     def mount_text_area(label, *, key, height, on_change, args, max_chars):
         st.text_area(

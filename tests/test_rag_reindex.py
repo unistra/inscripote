@@ -3367,7 +3367,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
     local_rag, tmp_path, monkeypatch, reranking, documentary_header
 ):
     from agno.knowledge.reader.markdown_reader import MarkdownReader
-    from profile_resolver import resolve_chat_profile
+    from core.profiles import resolve_chat_profile
 
     docs1, _, requests = local_rag
     path = docs1 / "campus" / "guide.md"

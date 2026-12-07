@@ -367,7 +367,7 @@ def test_proxy_install_can_configure_its_first_embedding_model_later(
     monkeypatch.setenv("RAG_EMBEDDING_MODEL", "other-embedding")
     config_store.initialize_database(validate_startup=True)
 
-    from profile_resolver import resolve_chat_profile
+    from core.profiles import resolve_chat_profile
 
     assert resolve_chat_profile("2").model == "saved-chat"
     assert config_store.get_embedding_settings().model == "first-embedding"

@@ -14,7 +14,7 @@ from agno.models.openai import OpenAIChat
 from db import config_store
 from core.rag import index
 from core.async_workers import run_blocking
-from profile_resolver import resolve_chat_profile
+from core.profiles import resolve_chat_profile
 from core.rag.contexts import (
     ContextUnavailableError,
     context_directory,
