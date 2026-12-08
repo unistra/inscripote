@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core.rag import admin as rag_admin
+from core.rag import documents as rag_documents
 from main import app
 from api.routes.rag_admin import admin_rag_router
 
@@ -88,63 +89,63 @@ def _setup_dirs_independent(tmp_path, monkeypatch):
 
 def test_validate_filename_rejects_parent_traversal():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("../etc/passwd")
+        rag_documents._validate_filename("../etc/passwd")
 
 
 def test_validate_filename_rejects_absolute_path():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("/etc/passwd")
+        rag_documents._validate_filename("/etc/passwd")
 
 
 def test_validate_filename_rejects_empty_segment():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a//b.txt")
+        rag_documents._validate_filename("a//b.txt")
 
 
 def test_validate_filename_rejects_trailing_slash():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a/b.txt/")
+        rag_documents._validate_filename("a/b.txt/")
 
 
 def test_validate_filename_rejects_backslash():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a\\b.txt")
+        rag_documents._validate_filename("a\\b.txt")
 
 
 def test_validate_filename_rejects_bad_extension():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("malware.exe")
+        rag_documents._validate_filename("malware.exe")
 
 
 def test_validate_filename_rejects_empty():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("")
+        rag_documents._validate_filename("")
 
 
 def test_validate_filename_rejects_dot():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename(".")
+        rag_documents._validate_filename(".")
 
 
 def test_validate_filename_rejects_double_dot():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("..")
+        rag_documents._validate_filename("..")
 
 
 def test_validate_filename_accepts_valid():
-    rag_admin._validate_filename("document.txt")
+    rag_documents._validate_filename("document.txt")
 
 
 def test_validate_filename_accepts_valid_md():
-    rag_admin._validate_filename("notes.md")
+    rag_documents._validate_filename("notes.md")
 
 
 def test_validate_filename_accepts_relative_path():
-    rag_admin._validate_filename("faq/aide.txt")
+    rag_documents._validate_filename("faq/aide.txt")
 
 
 def test_validate_filename_accepts_nested_path():
-    rag_admin._validate_filename("guides/accueil/bienvenue.md")
+    rag_documents._validate_filename("guides/accueil/bienvenue.md")
 
 
 # --- GET ---
@@ -320,8 +321,8 @@ def test_post_size_exceeded(tmp_path, monkeypatch):
 def test_post_size_exceeded_env(tmp_path, monkeypatch):
     docs1 = _setup_dirs(tmp_path, monkeypatch)
     monkeypatch.setenv("RAG_MAX_UPLOAD_SIZE_MB", "1")
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE_MB", 1)
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE", 1 * 1024 * 1024)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE_MB", 1)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE", 1 * 1024 * 1024)
     big_content = b"x" * (2 * 1024 * 1024)
     response = client.post(
         "/api/admin/rag/1/documents",
@@ -337,9 +338,9 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
     docs1 = _setup_dirs(tmp_path, monkeypatch)
     original = docs1 / "guide.txt"
     original.write_bytes(b"Original")
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE", 4)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE", 4)
     with pytest.raises(rag_admin.SizeExceededError):
-        rag_admin.replace_document(
+        rag_documents.replace_document(
             "1", str(docs1), "", "guide.txt", new_name, iter([b"12", b"345"])
         )
     assert original.read_bytes() == b"Original"
@@ -347,7 +348,7 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
     if new_name != "guide.txt":
         assert not (docs1 / new_name).exists()
     assert (
-        rag_admin.add_document("1", str(docs1), "", "exact.txt", iter([b"1234"]))[
+        rag_documents.add_document("1", str(docs1), "", "exact.txt", iter([b"1234"]))[
             "size"
         ]
         == 4

@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 
 from core.rag import search as rag
 from core.rag import admin as rag_admin
+from core.rag import documents as rag_documents
 from core.rag import index as rag_index
 from db import config_store
 import main
@@ -444,7 +445,7 @@ def test_real_startup_creates_stores_preserves_values_and_allows_later_reindex(
         assert not indexes.exists()
         return
     assert rag_index._read_pointer() == pointer
-    rag_admin.add_document(
+    rag_documents.add_document(
         "1", str(docs1), str(docs2), "added.txt", iter([b"Inscription tardive."])
     )
 
@@ -2015,12 +2016,12 @@ def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
                 assert corpus_lock.locked()
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.add_document(
+                    rag_documents.add_document(
                         "1", str(docs1), "", "new.txt", BytesIO(b"new")
                     )
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.replace_document(
+                    rag_documents.replace_document(
                         "1",
                         str(docs1),
                         "",
@@ -2030,7 +2031,7 @@ def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
                     )
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.delete_document("1", str(docs1), "", "existing.txt")
+                    rag_documents.delete_document("1", str(docs1), "", "existing.txt")
 
                 response = client.get("/api/admin/rag/1/documents", headers=AUTH)
                 assert response.status_code == 200
@@ -3331,7 +3332,7 @@ def test_real_documentary_copy_builds_independent_index(local_rag, monkeypatch):
     assert messages[0] == {"role": "system", "content": "Independent prompt"}
     assert "campus alpha" in messages[-1]["content"]
     assert requests[-1][0] == "/v1/rerank"
-    rag_admin.replace_document(
+    rag_documents.replace_document(
         str(target.id),
         str(docs1),
         str(docs2),

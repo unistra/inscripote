@@ -1,11 +1,13 @@
 """Admin routes for RAG corpus management: documents, folders, reindex, corpora.
 
-Every route requires the admin bearer token (``require_admin``). Business
-errors raised by ``core.rag.admin`` are mapped to HTTP status codes by
-``_handle_rag_admin_errors`` (and its async twin): ValidationError → 400,
-NotFoundError → 404, ConflictError → 409, SharedProfileError → 403,
-SizeExceededError → 413, ContextUnavailableError → 503; storage errors go
-through ``api.common.storage_errors`` (422/503/500).
+Document and folder operations live in ``core.rag.documents``; every error
+they can raise is defined in ``core.rag.admin``, which also owns the corpus
+lock and the reindexation/copy lifecycle. Every route requires the admin
+bearer token (``require_admin``). Business errors raised by ``core.rag.admin``
+are mapped to HTTP status codes by ``_handle_rag_admin_errors`` (and its
+async twin): ValidationError → 400, NotFoundError → 404, ConflictError → 409,
+SharedProfileError → 403, SizeExceededError → 413, ContextUnavailableError →
+503; storage errors go through ``api.common.storage_errors`` (422/503/500).
 
 The ``scope`` query parameter selects the corpus: ``used`` (default) follows
 the profile's stored corpus assignment, while ``own`` selects its own
@@ -35,6 +37,7 @@ from api.schemas.rag import (
     ReindexRequest,
 )
 from core.rag import admin
+from core.rag import documents
 
 admin_rag_router = APIRouter(
     prefix="/api/admin/rag", dependencies=[Depends(require_admin)]
@@ -74,7 +77,7 @@ def _handle_rag_admin_errors(func, *args, **kwargs):
 
 def _iter_upload_chunks(upload: UploadFile):
     while True:
-        chunk = upload.file.read(admin.CHUNK_SIZE)
+        chunk = upload.file.read(documents.CHUNK_SIZE)
         if not chunk:
             break
         yield chunk
@@ -84,7 +87,7 @@ def _iter_upload_chunks(upload: UploadFile):
 def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used"):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        admin.list_documents, profil, d1, d2, own=scope == "own"
+        documents.list_documents, profil, d1, d2, own=scope == "own"
     )
 
 
@@ -94,7 +97,7 @@ def admin_add_document(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        admin.add_document,
+        documents.add_document,
         profil,
         d1,
         d2,
@@ -122,7 +125,7 @@ def admin_replace_document(
     else:
         new_filename = path
     return _handle_rag_admin_errors(
-        admin.replace_document,
+        documents.replace_document,
         profil,
         d1,
         d2,
@@ -139,7 +142,7 @@ def admin_delete_document(
 ):
     d1, d2 = _rag_dirs()
     _handle_rag_admin_errors(
-        admin.delete_document, profil, d1, d2, path, own=scope == "own"
+        documents.delete_document, profil, d1, d2, path, own=scope == "own"
     )
     return {"deleted": path}
 
@@ -171,7 +174,7 @@ def admin_move_document(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        admin.move_document,
+        documents.move_document,
         profil,
         d1,
         d2,
@@ -189,7 +192,7 @@ def admin_create_folder(
 ):
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
-        admin.create_folder, profil, d1, d2, payload.path, own=scope == "own"
+        documents.create_folder, profil, d1, d2, payload.path, own=scope == "own"
     )
 
 
@@ -199,7 +202,7 @@ def admin_delete_folder(
 ):
     d1, d2 = _rag_dirs()
     _handle_rag_admin_errors(
-        admin.delete_folder, profil, d1, d2, path, own=scope == "own"
+        documents.delete_folder, profil, d1, d2, path, own=scope == "own"
     )
     return {"deleted": path}
 
