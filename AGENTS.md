@@ -48,11 +48,11 @@ FastAPI backend proxy for the **Inscripote** chatbot (Université de Strasbourg)
   - `streamlit_app.py` — entrypoint: auth (login form), navigation (`st.navigation`), sidebar with logout. `ENVIRONMENT=test` adds "— Test" to titles and a warning banner.
   - `ui/pages/appearance.py` — public page editor. Imports only the five shared constants from `shared.page_schemas` — never `core.public_page` or `db.config_store` (enforced by an isolated-subprocess AppTest).
   - `ui/pages/logs.py` — log listing + download page.
-  - `ui/pages/documents.py` — RAG document CRUD + reindexation page (dialogs, selection-based actions, auto-refresh).
+  - `ui/pages/documents.py` — RAG document CRUD + reindexation page (dialogs, selection-based actions, auto-refresh). Corpus selection/creation is extracted to `ui/components/corpus_selection.py`; shared session-state helpers, API-error display and the Streamlit-side upload limit live in `ui/documents_state.py`.
   - `ui/pages/configuration.py` — active-profile settings and persistent slot management via `/api/admin/profiles`; prompts are hidden when RAG is disabled without erasing saved values.
   - `ui/pages/chatbot_test.py` — in-UI chat test (sends messages to `/api/chat` with `CHATBOT_ACCESS_KEY`, per-profile history).
   - `ui/api_client.py` — shared `httpx.Client` (`@st.cache_resource`), all API calls. Base URL from `FASTAPI_URL` env var (default `http://127.0.0.1:8000`).
-  - `ui/` also holds `chat_jobs.py` (bounded thread pool for chat test requests) and `document_paths.py` (pure path helpers); `ui/components/` holds `live_text_area.py`, `profiles_ui.py` and `rag_model_ui.py`.
+  - `ui/` also holds `chat_jobs.py` (bounded thread pool for chat test requests), `document_paths.py` (pure path helpers) and `documents_state.py` (documents-page session-state helpers, API-error display, `max_upload_size_mb()`); `ui/components/` holds `live_text_area.py`, `profiles_ui.py`, `rag_model_ui.py` and `corpus_selection.py` (documents-page corpus selection, shared-corpus navigation and own-corpus creation).
   - `.streamlit/config.toml` — Streamlit config (port 8501, `maxUploadSize`).
 - **Startup sequence** (in `main.py`, when `RAG_MODE=true`): `recover_orphaned_status` → `bootstrap_if_needed` → `process_pending_deletions` → `cleanup_old_tables` → `preload`.
 - **Shutdown** (in `main.py` lifespan): `wait_for_reindex_tasks()` awaits any in-flight reindex tasks before the app exits.
@@ -88,7 +88,7 @@ See `.env.example` for the full list with defaults. Key variables:
 - `ADMIN_API_TOKEN` — admin token for `/api/admin/*` routes (required)
 - `RAG_MODE` — `false` (default) or `true`; enables RAG context injection
 - `RAG_DOCS_DIR` / `RAG_DOCS_DIR_2` — corpus dirs per profile; empty `RAG_DOCS_DIR_2` → profile 2 falls back to profile 1
-- `RAG_MAX_UPLOAD_SIZE_MB` — max upload size; read independently by `core/rag/documents.py` and `ui/pages/documents.py`; if changed, update `.env.example` and `.streamlit/config.toml` (`maxUploadSize`)
+- `RAG_MAX_UPLOAD_SIZE_MB` — max upload size; read independently by the backend (`core/rag/documents.py`) and the Streamlit frontend (`ui/documents_state.max_upload_size_mb()`, consumed by `ui/pages/documents.py`); if changed, update `.env.example` and `.streamlit/config.toml` (`maxUploadSize`)
 - `CONFIG_DB_PATH` — SQLite settings database (default `config/config.sqlite3`); needs a persistent volume in Docker
 - `LANCEDB_PATH` — LanceDB directory (default `./lancedb`, gitignored); must persist across restarts
 - `ENVIRONMENT` — `production` or `test`; controls Streamlit title suffix and warning banner
@@ -112,7 +112,7 @@ See `.env.example` for the full list with defaults. Key variables:
 - `documents/` is gitignored — the RAG corpus directory is not tracked in Git.
 - **Streamlit tests** use `streamlit.testing.v1.AppTest` (in `tests/test_streamlit_app.py`). They stub `ui.api_client` boundaries and use backend profile capabilities for selection. Pure document-path helpers live in `ui/document_paths.py`, so their tests do not import the Streamlit page. The Apparence isolation test runs in a subprocess and asserts `core.public_page`/`db.config_store` never enter `sys.modules`.
 - **`conftest.py`** patches `dotenv.load_dotenv` (no `.env` in CI), forces `RAG_MODE=false`, isolates `CONFIG_DB_PATH` and `LOG_DIR` to a temp dir, and sets dummy env vars for required keys. An autouse `config_db` fixture re-initializes the SQLite store per test.
-- **`RAG_MAX_UPLOAD_SIZE_MB`** is read independently by `core/rag/documents.py` (backend) and `ui/pages/documents.py` (frontend). If you change the default, update both `.env.example` and `.streamlit/config.toml` (`maxUploadSize`).
+- **`RAG_MAX_UPLOAD_SIZE_MB`** is read independently by `core/rag/documents.py` (backend) and `ui/documents_state.max_upload_size_mb()` (frontend, consumed by `ui/pages/documents.py`). The frontend helper re-reads the env var on each call; the page script binds `MAX_UPLOAD_SIZE_MB = max_upload_size_mb()` on every run, so a changed limit is picked up on rerun (a module-level constant would freeze at import). If you change the default, update both `.env.example` and `.streamlit/config.toml` (`maxUploadSize`).
 - **RAG admin JSON bodies** (`move`, `create_folder`) use Pydantic models with `StrictStr` in `api/schemas/rag.py` — non-string values (int, list, null) return 422, not 500.
 - **`.agents/skills/developing-with-streamlit`** is a gitignored symlink (environment-specific); the actual skill lives in `~/.config/opencode/skills/`.
 
