@@ -13,6 +13,13 @@ from fastapi.routing import APIRoute
 
 
 class ConfigRoute(APIRoute):
+    """Route class keeping validation errors in the historical 422 format.
+
+    Only ``loc``, ``type`` and ``msg`` of each error are returned: the
+    rejected input values are never echoed back, which protects secrets
+    accidentally submitted in a form field.
+    """
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original_handler = super().get_route_handler()
 
@@ -31,6 +38,13 @@ class ConfigRoute(APIRoute):
 
 @contextmanager
 def storage_errors() -> Iterator[None]:
+    """Translate configuration-storage failures into non-sensitive HTTP errors.
+
+    Value errors become 422; a locked or busy database becomes 503 so the
+    admin UI can retry; any other SQLite error and any RuntimeError
+    (inconsistent stored schema) are logged with details and surfaced as a
+    bare 500.
+    """
     try:
         yield
     except (ValueError, TypeError) as exc:

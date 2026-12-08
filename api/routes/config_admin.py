@@ -1,3 +1,14 @@
+"""Admin routes for the four legacy configuration keys and model catalogs.
+
+GET/PATCH ``/api/admin/config`` read and update the stored snapshot exposed
+through ``db.config_store`` (MODEL, MODEL_2, RAG_SYSTEM_PROMPT,
+RAG_SYSTEM_PROMPT_2); updates are atomic and partial, storage errors are
+mapped by ``api.common.storage_errors`` and validation errors keep the
+``ConfigRoute`` 422 format. The catalog routes proxy the LLM gateway so the
+admin UI can list selectable models without ever receiving the gateway
+secret: an unreachable gateway yields 502, a missing configuration 503.
+"""
+
 import os
 from typing import Literal
 
@@ -52,6 +63,14 @@ def _rag_model_names(items: list, mode: str) -> list[str]:
 async def admin_list_rag_models(
     mode: Literal["embedding", "rerank"],
 ) -> ModelCatalogResponse:
+    """\fList gateway models of one mode (embedding or rerank), sorted by name.
+
+    Probes ``/model/info`` under API_BASE, then ``/v1/models`` after removing
+    any trailing ``/v1`` from the base. Returns the first catalog's matching
+    models. If a catalog responds but neither supplies matching models,
+    returns an empty list. No usable catalog response yields 502, and
+    missing API_BASE or API_KEY yields 503.
+    """
     base = os.getenv("API_BASE", "").strip().rstrip("/")
     api_key = os.getenv("API_KEY")
     if not base or not api_key:
@@ -138,6 +157,7 @@ async def admin_list_chat_models() -> ModelCatalogResponse:
 
 @config_admin_router.get("", response_model=ConfigurationResponse)
 def admin_get_config() -> ConfigurationResponse:
+    """\fReturn the full stored configuration snapshot (initializing if absent)."""
     with storage_errors():
         values = config_store.get_config()
     return ConfigurationResponse.model_validate(values)
@@ -145,6 +165,11 @@ def admin_get_config() -> ConfigurationResponse:
 
 @config_admin_router.patch("", response_model=ConfigurationResponse)
 def admin_update_config(changes: dict[str, StrictStr]) -> ConfigurationResponse:
+    """\fApply a partial update atomically and return the full updated snapshot.
+
+    Unknown keys or non-string values are rejected (422 via ConfigRoute);
+    a blank MODEL and a whitespace-only MODEL_2 raise 422 explicitly.
+    """
     if "MODEL" in changes and not changes["MODEL"].strip():
         raise HTTPException(status_code=422, detail="MODEL must not be blank.")
     if "MODEL_2" in changes and changes["MODEL_2"] and not changes["MODEL_2"].strip():

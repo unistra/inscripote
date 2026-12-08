@@ -1,3 +1,12 @@
+"""Admin routes for the daily chat-log CSV files.
+
+One UTF-8 file per day (``logs_YYYY-MM-DD.csv``) in the directory resolved
+once per operation by ``core.chat_logs.log_dir()`` (LOG_DIR). Reads and
+downloads take the shared file lock so they never observe a half-written
+day; deletions take the exclusive lock per date. Symlinked and non-regular
+entries are never listed, downloaded or deleted.
+"""
+
 import re
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +53,7 @@ def _resolve_log_file(date: str, directory: Path) -> Path:
 
 @logs_admin_router.get("")
 async def list_logs():
+    """\fList available log dates; an absent directory yields an empty list."""
     directory = log_dir()
     if not directory.is_dir():
         return {"logs": [], "total_files": 0}
@@ -63,6 +73,12 @@ def download_log(
     date: str,
     format: Literal["historical", "rich"] = "historical",
 ):
+    """\fDownload one day's log as CSV, rendered under the shared lock.
+
+    ``historical`` (default) projects successful exchanges to three columns;
+    ``rich`` returns the full 13-column enriched format. Invalid dates raise
+    400, a missing or symlinked file 404.
+    """
     directory = log_dir()
     with csv_log_shared_lock(directory):
         file_path = _resolve_log_file(date, directory)
@@ -78,6 +94,12 @@ def download_log(
 
 @logs_admin_router.delete("")
 def delete_logs(body: DeleteLogsRequest):
+    """\fDelete several log days, each under the exclusive lock.
+
+    Partial success is normal: deleted and not-found dates are both reported
+    (invalid dates and missing files land in ``not_found``). 422 when the
+    body lists no date, 404 only when nothing was deleted.
+    """
     if not body.dates:
         raise HTTPException(status_code=422, detail="No dates provided.")
     directory = log_dir()
