@@ -1375,7 +1375,6 @@ def test_dynamic_profile_rag_uses_shared_corpus_and_own_settings(
     monkeypatch.setattr(rag, "RAG_REWRITE_QUERY", False)
     monkeypatch.setattr(rag, "RAG_CONTEXT_HEADER", "References:")
     monkeypatch.setattr(rag, "_profiles", {})
-    monkeypatch.setattr(rag, "_profile_locks", {})
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(tmp_path / "indexes"))
     config_store.update_profile(
         2, {"rag_context_profile_id": 2 if context_id == 2 else 1}
@@ -1549,7 +1548,6 @@ def test_dynamic_profile_keeps_one_snapshot_through_inflight_changes(
     monkeypatch.setattr(rag, "RAG_NO_DOCS_MESSAGE", "No references")
     monkeypatch.setattr(rag, "RAG_CONTEXT_HEADER", "References:")
     monkeypatch.setattr(rag, "_profiles", {})
-    monkeypatch.setattr(rag, "_profile_locks", {})
     profile = config_store.create_profile("Dynamic", source_profile_id=1)
     config_store.update_profile(
         profile.id, {"model": "model-v1", "system_prompt": "prompt-v1"}

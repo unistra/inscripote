@@ -45,7 +45,6 @@ RAG_REWRITE_SYSTEM_PROMPT = os.getenv(
 _profiles: dict[tuple[str, str, str, config_store.RerankerSettings], Agent] = {}
 _profiles_guard = threading.RLock()
 _MAX_CACHED_PROFILES = 32
-_profile_locks: dict[str, asyncio.Lock] = {}
 
 
 def _resolve_profile(model_type: str, config: dict[str, str]) -> tuple[str, str, str]:
@@ -73,12 +72,6 @@ def _settings(model_type: str) -> tuple[str, dict[str, str]]:
     if selected.rag_type is None or not selected.rag_context_available:
         raise ContextUnavailableError("Profile has no RAG context.")
     return selected.rag_type, selected.rag_config
-
-
-def _profile_lock(profil: str) -> asyncio.Lock:
-    if profil not in _profile_locks:
-        _profile_locks[profil] = asyncio.Lock()
-    return _profile_locks[profil]
 
 
 def _chat_base_url() -> str:

@@ -36,7 +36,6 @@ def corpora(tmp_path, monkeypatch, corpus_paths):
     monkeypatch.setattr(rag, "RAG_DOCS_DIR", str(docs))
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", "")
     monkeypatch.setattr(rag, "_profiles", {})
-    monkeypatch.setattr(rag, "_profile_locks", {})
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(indexes))
     monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
     monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
