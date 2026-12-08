@@ -63,7 +63,7 @@ def _rag_model_names(items: list, mode: str) -> list[str]:
 async def admin_list_rag_models(
     mode: Literal["embedding", "rerank"],
 ) -> ModelCatalogResponse:
-    """\fList gateway models of one mode (embedding or rerank), sorted by name.
+    """List gateway models of one mode (embedding or rerank), sorted by name.
 
     Probes ``/model/info`` under API_BASE, then ``/v1/models`` after removing
     any trailing ``/v1`` from the base. Returns the first catalog's matching
@@ -157,7 +157,7 @@ async def admin_list_chat_models() -> ModelCatalogResponse:
 
 @config_admin_router.get("", response_model=ConfigurationResponse)
 def admin_get_config() -> ConfigurationResponse:
-    """\fReturn the full stored configuration snapshot (initializing if absent)."""
+    """Return the full stored configuration snapshot (initializing if absent)."""
     with storage_errors():
         values = config_store.get_config()
     return ConfigurationResponse.model_validate(values)
@@ -165,7 +165,7 @@ def admin_get_config() -> ConfigurationResponse:
 
 @config_admin_router.patch("", response_model=ConfigurationResponse)
 def admin_update_config(changes: dict[str, StrictStr]) -> ConfigurationResponse:
-    """\fApply a partial update atomically and return the full updated snapshot.
+    """Apply a partial update atomically and return the full updated snapshot.
 
     Unknown keys or non-string values are rejected (422 via ConfigRoute);
     a blank MODEL and a whitespace-only MODEL_2 raise 422 explicitly.

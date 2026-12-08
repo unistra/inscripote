@@ -213,7 +213,7 @@ async def admin_trigger_reindex(
     scope: Literal["used", "own"] = "used",
     body: ReindexRequest | None = None,
 ):
-    """\fStart a background reindexation and answer 202 immediately.
+    """Start a background reindexation and answer 202 immediately.
 
     The response carries the temporary table being built. 409 when the
     context is already RUNNING or its corpus is locked by another operation;
@@ -229,7 +229,7 @@ async def admin_trigger_reindex(
 
 @admin_rag_router.get("/{profil}/reindex/status")
 def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used"):
-    """\fRead the persisted reindexation outcome for the context.
+    """Read the persisted reindexation outcome for the context.
 
     Returns IDLE, RUNNING, SUCCESS or FAILED with timing, error details and
     the ``shared`` flag; reads on a shared corpus succeed.
@@ -263,13 +263,13 @@ async def _handle_rag_admin_errors_async(func, *args, **kwargs):
 
 @admin_rag_router.get("/corpora")
 def admin_list_corpora():
-    """\fList every permanent corpus (name and owner only, no deployment paths)."""
+    """List every permanent corpus (name and owner only, no deployment paths)."""
     return _handle_rag_admin_errors(admin.list_corpora)
 
 
 @admin_rag_router.get("/{profil}/corpus")
 def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
-    """\fDescribe the corpus in effect: directory state, index state, shared flag."""
+    """Describe the corpus in effect: directory state, index state, shared flag."""
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(
         admin.corpus_info, profil, d1, d2, own=scope == "own"
@@ -278,20 +278,20 @@ def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
 
 @admin_rag_router.patch("/{profil}/corpus")
 def admin_rename_corpus(profil: str, body: RenameCorpusRequest):
-    """\fRename the permanent corpus display name; 404 when the owner is unknown."""
+    """Rename the permanent corpus display name; 404 when the owner is unknown."""
     return _handle_rag_admin_errors(admin.rename_corpus, profil, body.display_name)
 
 
 @admin_rag_router.post("/{profil}/corpus", status_code=201)
 def admin_initialize_corpus(profil: str):
-    """\fCreate the profile's own corpus directory; 409 when the corpus is locked."""
+    """Create the profile's own corpus directory; 409 when the corpus is locked."""
     d1, d2 = _rag_dirs()
     return _handle_rag_admin_errors(admin.initialize_corpus, profil, d1, d2)
 
 
 @admin_rag_router.post("/{profil}/corpus/copy", status_code=202)
 async def admin_copy_corpus(profil: str, body: CopyCorpusRequest):
-    """\fStart a background copy of another corpus into the profile's own corpus.
+    """Start a background copy of another corpus into the profile's own corpus.
 
     Answers 202 after scheduling the background task. Returns 409 when
     source and destination are the same, either corpus is locked, or the

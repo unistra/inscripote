@@ -150,7 +150,7 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
 
     @router.get("/api/admin/public-page", dependencies=[Depends(require_admin)])
     def admin_read_public_page() -> dict:
-        """\fReturn the page editor state: template, image catalog, defaults, draft.
+        """Return the page editor state: template, image catalog, defaults, draft.
 
         When the active template is not the customizable one, the editor has
         nothing to edit and only the template name is returned.
@@ -178,7 +178,7 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
     def admin_preview_public_page(
         page: PublicPage, section: PreviewSection = "header"
     ) -> HTMLResponse:
-        """\fRender the customizable template with the draft, without persisting.
+        """Render the customizable template with the draft, without persisting.
 
         Secrets are stripped from the template context (CHATBOT_ACCESS_KEY
         and CHATBOT_PROXY_URL are popped) so the preview never exposes them.
@@ -216,7 +216,7 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
         },
     )
     def admin_publish_public_page(draft: PageDraft) -> PageDraft:
-        """\fPersist the draft with optimistic concurrency on the revision.
+        """Persist the draft with optimistic concurrency on the revision.
 
         A stale revision (published from another session since) raises 409
         instead of overwriting; on success the draft is returned with the
@@ -246,7 +246,7 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
         },
     )
     async def verify_admin(request: Request):
-        """\fVerify the admin token and report the two UI-affecting flags.
+        """Verify the admin token and report the two UI-affecting flags.
 
         ``rag_mode`` shows or hides the Documents page; ``public_page_editable``
         tells whether the active template supports page customization.
