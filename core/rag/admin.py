@@ -385,13 +385,24 @@ def move_document(
 
 
 def _reindex_lock(profil: str) -> asyncio.Lock:
+    """Per-context lock preventing two reindexations from starting together.
+
+    Complements ``_corpus_lock``: this asyncio lock guards the trigger
+    section only, while the corpus threading lock is held for the whole
+    operation and blocks document mutations meanwhile.
+    """
     if profil not in _reindex_locks:
         _reindex_locks[profil] = asyncio.Lock()
     return _reindex_locks[profil]
 
 
 def _corpus_lock(docs_dir: Path) -> threading.Lock:
-    """Retourne le verrou de corpus pour le chemin canonique du répertoire."""
+    """Corpus-wide lock serialising mutations against reindexation and copy.
+
+    Keyed by the canonical directory path, so two profiles pointing at the
+    same corpus share one lock. Mutations acquire it non-blocking and fail
+    with ``ConflictError`` while an operation owns the corpus.
+    """
     canonical = str(docs_dir.resolve())
     with _corpus_locks_guard:
         if canonical not in _corpus_locks:
@@ -446,7 +457,13 @@ def _write_status(profil: str, status: dict) -> None:
 
 
 def record_index_success(profil: str, table_name: str, fingerprint: str | None) -> None:
-    """Persist a newly completed index using the corpus's existing status file."""
+    """Persist a newly completed index using the corpus's existing status file.
+
+    Called after the pointer switch, including during cancellation if the
+    switch completed and the status still needs to be recorded. The
+    cancellation path reads the persisted pending fingerprint when
+    available. Startup recovery updates the existing status directly.
+    """
     now = datetime.now(timezone.utc).isoformat()
     _write_status(
         profil,
@@ -471,6 +488,15 @@ async def trigger_reindex(
     own: bool = False,
     embedding_model: str | None = None,
 ) -> dict:
+    """Start a background reindexation and return immediately.
+
+    Contract: ``ConflictError`` when the context is already RUNNING or its
+    corpus is locked by another operation (copy or mutation). The corpus
+    lock is acquired before RUNNING is written — mutations cannot slip in
+    mid-flight — and the previous status is restored if startup fails before
+    the task is created. The returned table name is the temporary target
+    that ``_run_reindex`` will validate and publish.
+    """
     docs_dir, shared = await run_blocking(
         resolve_profile, profil, rag_docs_dir, rag_docs_dir_2, own=own
     )
@@ -543,6 +569,20 @@ async def _run_reindex(
     *,
     embedding_model: str | None = None,
 ) -> None:
+    """Run one reindexation to completion, in the background.
+
+    Sequence: build → validate → fingerprint (persisted as
+    ``pending_fingerprint`` so an interrupted publication can be completed)
+    → pointer switch → SUCCESS status → old-table cleanup → delayed pending
+    deletions (60 s).
+
+    Cancellation waits for the ingestion thread, then decides from the
+    pointer: if it already switched to the new table, the SUCCESS record is
+    completed (publication is idempotent, only bookkeeping was lost);
+    otherwise cleanup drops the temporary table only when safe, and the
+    status is set to FAILED.
+    The corpus lock is always released and the task untracked.
+    """
     ingestion_done = threading.Event()
 
     def _ingest():
@@ -718,6 +758,15 @@ def get_reindex_status(
 
 
 def recover_orphaned_status(profil: str) -> None:
+    """Resolve a RUNNING status left behind by a restart, at startup.
+
+    Two outcomes: if the pointer already references the interrupted table,
+    the index is considered published and the status becomes SUCCESS (with
+    the pending fingerprint when available); otherwise it becomes FAILED and
+    the temporary table is dropped only when provably safe — not published,
+    matching this context's reindex prefix, not in use. Interrupted copy
+    operations recover through ``_recover_copy`` instead.
+    """
     status_file = _status_file_path(profil)
     if not status_file.exists():
         return

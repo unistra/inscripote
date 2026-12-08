@@ -1,3 +1,31 @@
+"""LanceDB table management for RAG corpora: pointer, reservations, cleanup.
+
+Lifecycle of a corpus index (orchestrated by ``core.rag.admin``):
+
+- The pointer file ``active_index.json`` is the single source of truth for
+  the active table of each context. Background reindexation publishes via
+  ``update_pointer()``. Startup bootstrapping writes the pointer directly
+  through the same atomic writer.
+- Reindexation builds a temporary table ``rag_profile_{id}_reindex_{uuid}``,
+  validates it, then switches the pointer. Readers keep serving the old
+  table until that switch.
+- Readers reserve the table they search with ``table_in_use()``; agent
+  selection and reservation acquisition happen under ``table_selection()``.
+  Reservations are process-local: run one backend process per LanceDB
+  directory.
+- Old tables are not dropped immediately: they are queued in
+  ``pending_deletes.json`` and deleted once older than 60 seconds and no
+  longer protected.
+- A restart recovers interrupted operations from ``reindex_status_*.json``
+  via ``recover_orphaned_status()`` (admin side).
+
+Locking: ``_pointer_lock`` serialises ``update_pointer()`` calls within the
+process. Pointer publication and cleanup share the same lock trio, taken in
+this order: ``_pending_deletes_lock``, the ``pending_deletes.lock`` file
+lock, then ``_in_use_lock`` — so cleanup never observes a half-published
+switch.
+"""
+
 import asyncio
 import fcntl
 import hashlib
@@ -57,6 +85,12 @@ _in_use_counts: dict[str, int] = {}
 
 @contextmanager
 def table_in_use(table_name: str):
+    """Reserve a table for the duration of the enclosed block.
+
+    Counts are per table and guarded by ``_in_use_lock``; cleanup defers
+    the deletion of any table with a non-zero count. Reservations are
+    process-local (no cross-process signalling).
+    """
     with _in_use_lock:
         _in_use_counts[table_name] = _in_use_counts.get(table_name, 0) + 1
     try:
@@ -72,6 +106,14 @@ def table_in_use(table_name: str):
 
 @contextmanager
 def table_selection():
+    """Guard agent selection and reservation acquisition on the read path.
+
+    Held while a reader picks the active table and enters ``table_in_use()``,
+    so a reindex cannot publish (or cleanup schedule) between the two steps:
+    publication needs ``_in_use_lock``, which this context manager holds.
+    The reservation itself is maintained during the search by
+    ``table_in_use()``.
+    """
     with _in_use_lock:
         yield
 
@@ -141,6 +183,12 @@ def _read_pointer() -> dict:
 def _write_index_json(
     path: Path, value: dict | list[str | int] | EmbeddingSettings
 ) -> None:
+    """Write JSON atomically: temp file, fsync, then rename over the target.
+
+    A crash leaves either the previous content or the new one, never a torn
+    file. Used for the pointer file and embedding metadata; pending
+    deletions have their own atomic writer.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".json.tmp")
     try:
@@ -158,6 +206,13 @@ def _write_pointer_atomic(pointer: dict) -> None:
 
 
 async def update_pointer(profil: str, table: str) -> None:
+    """Publish ``table`` as the active table of the context.
+
+    ``_pointer_lock`` serialises calls within the process; the blocking body
+    then takes the shared trio (``_pending_deletes_lock``, pending-deletes
+    file lock, ``_in_use_lock``) in that order, so the switch is atomic with
+    respect to cleanup, which reads the same trio.
+    """
     profil = context_id(profil)
     async with _pointer_lock:
         await run_blocking(_update_pointer, profil, table)
@@ -265,6 +320,12 @@ def _write_pending_deletes_atomic(pending: dict) -> None:
 
 
 def _schedule_table_deletion(table_name: str) -> None:
+    """Queue a table for deferred deletion after a 60-second delay.
+
+    Holds the pending-deletions thread and file locks while updating the
+    queue. Tests use this helper to seed the queue. Production cleanup
+    uses ``cleanup_old_tables()`` to reconcile the whole queue for a context.
+    """
     with _pending_deletes_lock:
         with _pending_deletes_file_lock():
             pending = _load_pending_deletes()
@@ -301,6 +362,14 @@ def _reindexing_tables() -> set[str]:
 
 
 def process_pending_deletions() -> None:
+    """Delete queued tables older than the delay, under the shared trio.
+
+    Safety rules: a table that became active, or is being reindexed, leaves
+    the queue instead of being deleted; a table still reserved by a request
+    is deferred to a later pass; a corrupt pending file suspends cleanup
+    entirely; an unreadable pointer deletes nothing. Called at startup and
+    60 s after each successful reindexation.
+    """
     with _pending_deletes_lock:
         with _pending_deletes_file_lock():
             with _in_use_lock:
@@ -368,7 +437,12 @@ class CorruptReindexStatusError(RuntimeError):
 
 
 def read_reindex_status(profil: str) -> dict:
-    """Validate persisted state before using it for recovery or deletion."""
+    """Validate persisted state before using it for recovery or deletion.
+
+    A missing file yields the IDLE defaults. Any malformed content raises
+    ``CorruptReindexStatusError``, which suspends recovery and cleanup
+    rather than acting on untrustworthy metadata.
+    """
     empty = dict(
         status="IDLE", started_at=None, finished_at=None, error=None, new_table=None
     )
@@ -438,7 +512,13 @@ def _get_reindexing_table(profil: str) -> str | None:
 
 
 def cleanup_old_tables(profil: str) -> None:
-    """Reconcile deferred deletions for one canonical corpus context."""
+    """Reconcile deferred deletions for one canonical corpus context.
+
+    Keeps the active table, the table being reindexed (if any) and the most
+    recent remaining table of the context (by mtime); everything else is
+    queued for deferred deletion. Returns quietly when the context has no
+    pointer entry or its persisted state is corrupt.
+    """
     profil = context_id(profil)
     with _pending_deletes_lock:
         with _pending_deletes_file_lock():
@@ -659,6 +739,13 @@ def _document_metadata(path: Path, relative_path: str) -> dict[str, str]:
 def build_index(
     table_name: str, docs_dir: str, *, embedding_model: str | None = None
 ) -> EmbeddingSettings:
+    """Build a fresh table from the corpus and return its embedding settings.
+
+    Always built without reranker (``_NO_RERANKER``): reranking is a
+    search-time concern. Each file's ingestion outcome is verified (Agno can
+    record reader/vector failures instead of raising), so the first file
+    that ingests incompletely or produces no segment aborts the build.
+    """
     validate_corpus_path(docs_dir)
     model = embedding_model or config_store.get_embedding_settings().model
     settings = _detect_embedding_settings(model)
@@ -751,6 +838,12 @@ def _count_corpus_files(docs_dir: str) -> int:
 
 
 def validate_new_table(table_name: str, docs_dir: str) -> None:
+    """Prove a built table is usable before it can be published.
+
+    The table must exist; an empty table is only accepted when the corpus is
+    empty. A trial search runs through the real knowledge stack (without
+    reranker) to catch embedding metadata or vector database problems early.
+    """
     if not _table_exists(table_name):
         raise RuntimeError(f"New table '{table_name}' does not exist after indexing.")
     row_count = _table_row_count(table_name)
@@ -768,7 +861,16 @@ def validate_new_table(table_name: str, docs_dir: str) -> None:
 
 
 def bootstrap_if_needed(profil: str, docs_dir: str) -> str | None:
-    """Return the published table only when this call builds a new index."""
+    """Return the published table only when this call builds a new index.
+
+    Three cases:
+    - pointer entry exists: the referenced table is only checked; a missing
+      table is never rebuilt automatically (explicit reindexation required);
+    - no entry but the default table exists: the pointer is created around
+      it, without indexing;
+    - no entry and no default table: a fresh index is built, but only when
+      the corpus contains files.
+    """
     profil = context_id(profil)
     pointer = _read_pointer()
     default_table = f"rag_profile_{profil}"
