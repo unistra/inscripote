@@ -14,7 +14,7 @@ from core.rag.search import (
     _chat_base_url,
     _rewrite_query,
     get_agent,
-    inject_context,
+    inject_context_with_docs,
     preload,
     system_prompt_for,
 )
@@ -194,10 +194,12 @@ def test_model_and_prompt_changes_do_not_reindex(
 
         config_store.update_config(prompt_key, "prompt-v2")
         assert get_agent(model_type)[0] is second
-        result = asyncio.run(
-            inject_context([{"role": "user", "content": "Question"}], model_type)
+        messages, _, _ = asyncio.run(
+            inject_context_with_docs(
+                [{"role": "user", "content": "Question"}], model_type
+            )
         )
-        assert result[0] == {"role": "system", "content": "prompt-v2"}
+        assert messages[0] == {"role": "system", "content": "prompt-v2"}
 
         build_index.assert_not_called()
         bootstrap.assert_not_called()
@@ -320,26 +322,28 @@ def test_inject_context_with_docs_and_system_prompt(monkeypatch):
     monkeypatch.setattr(rag, "get_agent", lambda mt, config: _agent_with_docs(docs))
     config_store.update_config("RAG_SYSTEM_PROMPT", "Prompt sys")
 
-    result = asyncio.run(
-        inject_context([{"role": "user", "content": "Ma question"}], "")
+    messages, _, _ = asyncio.run(
+        inject_context_with_docs([{"role": "user", "content": "Ma question"}], "")
     )
 
-    assert result[0] == {"role": "system", "content": "Prompt sys"}
-    assert result[1]["role"] == "user"
-    assert result[1]["content"].startswith("Ma question")
-    assert "[1] Doc A" in result[1]["content"]
-    assert "[2] Doc B" in result[1]["content"]
-    assert "<references>" in result[1]["content"]
+    assert messages[0] == {"role": "system", "content": "Prompt sys"}
+    assert messages[1]["role"] == "user"
+    assert messages[1]["content"].startswith("Ma question")
+    assert "[1] Doc A" in messages[1]["content"]
+    assert "[2] Doc B" in messages[1]["content"]
+    assert "<references>" in messages[1]["content"]
 
 
 def test_inject_context_without_docs(monkeypatch):
     monkeypatch.setattr(rag, "get_agent", lambda mt, config: _agent_with_docs([]))
     config_store.update_config("RAG_SYSTEM_PROMPT", "")
 
-    result = asyncio.run(inject_context([{"role": "user", "content": "Q"}], ""))
+    messages, _, _ = asyncio.run(
+        inject_context_with_docs([{"role": "user", "content": "Q"}], "")
+    )
 
-    assert len(result) == 1  # prompt vide -> pas de message system
-    assert "(aucun document trouvé pour cette question)" in result[0]["content"]
+    assert len(messages) == 1  # prompt vide -> pas de message system
+    assert "(aucun document trouvé pour cette question)" in messages[0]["content"]
 
 
 def _history_messages():
@@ -423,7 +427,7 @@ def test_inject_context_searches_with_rewritten_query(monkeypatch):
     )
     monkeypatch.setattr(rag, "get_agent", lambda mt, config: (agent, table))
 
-    asyncio.run(inject_context(_history_messages(), ""))
+    asyncio.run(inject_context_with_docs(_history_messages(), ""))
 
     assert agent.knowledge.search.call_args.args[0] == "Question autonome"
 
@@ -434,10 +438,12 @@ def test_inject_context_uses_configured_context_texts(monkeypatch):
     monkeypatch.setattr(rag, "RAG_CONTEXT_HEADER", "Sources :")
     monkeypatch.setattr(rag, "RAG_NO_DOCS_MESSAGE", "(nothing found)")
 
-    result = asyncio.run(inject_context([{"role": "user", "content": "Q"}], ""))
+    messages, _, _ = asyncio.run(
+        inject_context_with_docs([{"role": "user", "content": "Q"}], "")
+    )
 
-    assert "Sources :" in result[0]["content"]
-    assert "(nothing found)" in result[0]["content"]
+    assert "Sources :" in messages[0]["content"]
+    assert "(nothing found)" in messages[0]["content"]
 
 
 def test_inject_context_keeps_existing_system_message(monkeypatch):
@@ -452,11 +458,11 @@ def test_inject_context_keeps_existing_system_message(monkeypatch):
         {"role": "system", "content": "Déjà là"},
         {"role": "user", "content": "Q"},
     ]
-    result = asyncio.run(inject_context(messages, ""))
+    augmented, _, _ = asyncio.run(inject_context_with_docs(messages, ""))
 
-    systems = [m for m in result if m.get("role") == "system"]
+    systems = [m for m in augmented if m.get("role") == "system"]
     assert systems == [{"role": "system", "content": "Déjà là"}]
-    assert len(result) == 2
+    assert len(augmented) == 2
 
 
 def test_inject_context_skips_non_dict_last_message(monkeypatch):
@@ -465,10 +471,10 @@ def test_inject_context_skips_non_dict_last_message(monkeypatch):
     config_store.update_config("RAG_SYSTEM_PROMPT", "")
 
     messages = [{"role": "user", "content": "Q"}, "pas un dict"]
-    result = asyncio.run(inject_context(messages, ""))
+    augmented, _, _ = asyncio.run(inject_context_with_docs(messages, ""))
 
     assert agent.knowledge.search.call_count == 0
-    assert result[-1] == "pas un dict"
+    assert augmented[-1] == "pas un dict"
 
 
 def test_inject_context_uses_profile_2_prompt(monkeypatch):
@@ -477,8 +483,10 @@ def test_inject_context_uses_profile_2_prompt(monkeypatch):
     config_store.update_config("RAG_SYSTEM_PROMPT", "Prompt 1")
     config_store.update_config("RAG_SYSTEM_PROMPT_2", "Prompt 2")
 
-    result = asyncio.run(inject_context([{"role": "user", "content": "Q"}], "2"))
-    assert result[0] == {"role": "system", "content": "Prompt 2"}
+    messages, _, _ = asyncio.run(
+        inject_context_with_docs([{"role": "user", "content": "Q"}], "2")
+    )
+    assert messages[0] == {"role": "system", "content": "Prompt 2"}
 
 
 def test_build_profile_no_index_raises_on_missing_table(tmp_path, monkeypatch):
@@ -523,7 +531,7 @@ def test_inject_context_reserves_table_during_rewrite(monkeypatch):
         return "Question"
 
     monkeypatch.setattr(rag, "_rewrite_query", rewrite)
-    asyncio.run(inject_context([{"role": "user", "content": "Q"}], ""))
+    asyncio.run(inject_context_with_docs([{"role": "user", "content": "Q"}], ""))
     assert not rag_index.is_table_in_use(table)
 
 

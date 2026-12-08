@@ -847,10 +847,12 @@ def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
                 == 202
             )
             assert entered.wait(2)
-            result = asyncio.run(
-                rag.inject_context([{"role": "user", "content": "Question"}], "1")
+            messages, _, _ = asyncio.run(
+                rag.inject_context_with_docs(
+                    [{"role": "user", "content": "Question"}], "1"
+                )
             )
-            assert "Published reference" in result[-1]["content"]
+            assert "Published reference" in messages[-1]["content"]
             for method, suffix, kwargs in [
                 ("POST", "documents", {"files": {"file": ("new.txt", b"No")}}),
                 (
@@ -916,7 +918,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
             selected = resolve_chat_profile("1")
             assert selected.rag_type is not None
             task = asyncio.create_task(
-                rag.inject_context(
+                rag.inject_context_with_docs(
                     [{"role": "user", "content": "Question"}],
                     selected.rag_type,
                     selected.rag_config,
@@ -926,7 +928,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
                 assert await asyncio.to_thread(entered.wait, 2)
                 assert rag_index.is_table_in_use("table-1")
                 store.update_profile(1, {"rag_context_profile_id": 2})
-                fresh = await rag.inject_context(
+                fresh, _, _ = await rag.inject_context_with_docs(
                     [{"role": "user", "content": "Question"}], "1"
                 )
                 assert "New corpus" in fresh[-1]["content"]
@@ -939,7 +941,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
                 )
             finally:
                 release.set()
-                previous = await task
+                previous, _, _ = await task
             assert "Old corpus" in previous[-1]["content"]
             assert not rag_index.is_table_in_use("table-1")
 

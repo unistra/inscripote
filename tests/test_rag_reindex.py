@@ -250,7 +250,7 @@ def test_dynamic_shared_reader_survives_concurrent_reindexes_and_expired_purge(
 
         monkeypatch.setattr(agent.model, "ainvoke", rewrite)
         reader = asyncio.create_task(
-            rag.inject_context(
+            rag.inject_context_with_docs(
                 [
                     {"role": "user", "content": "Inscription"},
                     {"role": "assistant", "content": "Quel campus ?"},
@@ -276,7 +276,7 @@ def test_dynamic_shared_reader_survives_concurrent_reindexes_and_expired_purge(
                 await asyncio.to_thread(rag_index.process_pending_deletions)
                 assert original in conn.list_tables().tables
             release.set()
-            messages = await asyncio.wait_for(reader, 5)
+            messages, _, _ = await asyncio.wait_for(reader, 5)
             assert "campus gamma" in messages[-1]["content"]
             assert "campus delta" not in messages[-1]["content"]
             assert rag.RAG_NO_DOCS_MESSAGE not in messages[-1]["content"]
@@ -717,12 +717,12 @@ def test_real_rag_active_table_switch(local_rag, tmp_path):
     assert current_database.table_name == new_table
     assert rag.get_agent("2")[0] is secondary
     assert rag_index.get_active_table("2") == "rag_profile_2"
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
-    assert f"[1] {content}" in result[-1]["content"]
-    assert "campus alpha" not in result[-1]["content"]
-    assert "campus beta" not in result[-1]["content"]
+    assert f"[1] {content}" in messages[-1]["content"]
+    assert "campus alpha" not in messages[-1]["content"]
+    assert "campus beta" not in messages[-1]["content"]
     first_knowledge = first.knowledge
     assert isinstance(first_knowledge, rag_index.Knowledge)
     first_database = first_knowledge.vector_db
@@ -790,16 +790,16 @@ def test_real_dynamic_rag_shares_documents_and_reindexes_one_context(
             profile.model,
             profile.reranker,
         ) in rag._profiles
-        result = asyncio.run(
-            rag.inject_context(
+        messages, _, _ = asyncio.run(
+            rag.inject_context_with_docs(
                 [{"role": "user", "content": "Inscription campus gamma"}],
                 str(profile.id),
             )
         )
-        assert result[0] == {"role": "system", "content": profile.system_prompt}
-        assert "campus gamma" in result[-1]["content"]
-        assert "campus alpha" not in result[-1]["content"]
-        assert "campus beta" not in result[-1]["content"]
+        assert messages[0] == {"role": "system", "content": profile.system_prompt}
+        assert "campus gamma" in messages[-1]["content"]
+        assert "campus alpha" not in messages[-1]["content"]
+        assert "campus beta" not in messages[-1]["content"]
     assert [entry.name for entry in context.docs_dir.parent.iterdir()] == [
         str(owner.id)
     ]
@@ -3323,11 +3323,13 @@ def test_real_documentary_copy_builds_independent_index(local_rag, monkeypatch):
         },
     )
     config_store.set_active_profiles([1, 2, target.id])
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], str(target.id))
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs(
+            [{"role": "user", "content": "Inscription"}], str(target.id)
+        )
     )
-    assert result[0] == {"role": "system", "content": "Independent prompt"}
-    assert "campus alpha" in result[-1]["content"]
+    assert messages[0] == {"role": "system", "content": "Independent prompt"}
+    assert "campus alpha" in messages[-1]["content"]
     assert requests[-1][0] == "/v1/rerank"
     rag_admin.replace_document(
         str(target.id),
@@ -3741,10 +3743,10 @@ def test_admin_reranker_toggle_rebuilds_cached_agent_without_reindex(local_rag):
     assert isinstance(database, rag_index.LanceDb)
     assert database.reranker is None
     requests.clear()
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
-    assert "<references>" in result[-1]["content"]
+    assert "<references>" in messages[-1]["content"]
     assert [path for path, _ in requests] == ["/embeddings"]
 
 
@@ -3833,8 +3835,8 @@ def test_retrieval_k_candidates_and_top_n_truncation(local_rag, monkeypatch):
     assert database.reranker.top_n == 4
 
     requests.clear()
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
     rerank_calls = [body for path, body in requests if path == "/v1/rerank"]
     assert len(rerank_calls) == 1
@@ -3842,7 +3844,7 @@ def test_retrieval_k_candidates_and_top_n_truncation(local_rag, monkeypatch):
 
     # Mock returns reversed(range(15)) = [14, 13, ..., 0] with scores 1.0, 0.9, ...
     # Reranker truncates to top_n=4: indices 14, 13, 12, 11.
-    refs = result[-1]["content"].split("<references>")[1].split("</references>")[0]
+    refs = messages[-1]["content"].split("<references>")[1].split("</references>")[0]
     ref_lines = [line for line in refs.strip().split("\n") if line.startswith("[")]
     assert len(ref_lines) == 4
     expected_docs = [rerank_calls[0]["documents"][idx] for idx in [14, 13, 12, 11]]

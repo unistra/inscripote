@@ -262,14 +262,3 @@ async def inject_context_with_docs(
         messages = [{"role": "system", "content": prompt}, *messages]
     logging.info(f"[RAG] Context injection done, {len(messages)} messages to the LLM")
     return messages, docs, candidate_count
-
-
-async def inject_context(
-    messages: list, model_type: str, config: dict[str, str] | None = None
-) -> list:
-    """Searches the knowledge base and returns the messages augmented with
-    the profile system prompt (as a system message) and the retrieved
-    references injected into the last user message. No generation here:
-    the caller runs the LLM (streaming or not) on the returned messages."""
-    augmented, _, _ = await inject_context_with_docs(messages, model_type, config)
-    return augmented

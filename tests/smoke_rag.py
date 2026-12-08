@@ -165,8 +165,10 @@ from core.rag import index as rag_index  # noqa: E402
 
 rag_index.bootstrap_if_needed("1", os.environ["RAG_DOCS_DIR"])
 rag.get_agent("1")
-augmented = asyncio.run(
-    rag.inject_context([{"role": "user", "content": "Comment m'inscrire ?"}], "1")
+augmented, _, _ = asyncio.run(
+    rag.inject_context_with_docs(
+        [{"role": "user", "content": "Comment m'inscrire ?"}], "1"
+    )
 )
 print("MESSAGES:", [(m["role"], m["content"][:60]) for m in augmented])
 
@@ -177,7 +179,7 @@ assert all("dimensions" not in body for body in embeddings)
 assert rag_index.table_embedding_settings("rag_profile_1").dimensions == 1024
 assert any(p.endswith("/rerank") for p in paths), "reranker never called"
 assert not any(p.endswith("/chat/completions") for p in paths), (
-    "chat called by inject_context: no generation expected"
+    "chat called by inject_context_with_docs: no generation expected"
 )
 
 # system prompt du profil injecte comme message system
