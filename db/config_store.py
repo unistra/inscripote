@@ -1,4 +1,22 @@
-"""Persist editable settings without importing the application or loading .env."""
+"""Persist editable settings without importing the application or loading .env.
+
+Single-file SQLite store (CONFIG_DB_PATH, default config/config.sqlite3)
+shared by the FastAPI backend. Conventions:
+
+- Store operations open and close their own connections. Reads can run
+  without an explicit transaction, while snapshot reads such as
+  ``get_profile_slots()`` use one to group their queries. Write paths
+  use ``BEGIN IMMEDIATE`` to acquire the write lock.
+- The RAG settings migrations check the schema without a write lock on
+  the fast path. When migration may be needed, they recheck under the write
+  lock because another connection may have migrated in the meantime.
+- The schema version lives in ``PRAGMA user_version`` (0 → 1 → 2 → 3);
+  unsupported versions and divergent column layouts raise RuntimeError and
+  require manual intervention.
+- Environment values seed settings only once; afterwards the database is
+  the source of truth. The legacy ``configuration`` table is kept as an
+  archive, never written to again.
+"""
 
 import os
 import sqlite3
@@ -22,6 +40,9 @@ _LEGACY_FIELDS = {
     "RAG_SYSTEM_PROMPT": (1, "system_prompt"),
     "RAG_SYSTEM_PROMPT_2": (2, "system_prompt"),
 }
+# Exact expected layout of the profiles table: name -> (type, not-null,
+# primary key). _initialize_schema compares the stored layout against this
+# mapping and raises RuntimeError on any divergence instead of guessing.
 _PROFILE_COLUMNS = {
     "id": ("INTEGER", 1, 1),
     "label": ("TEXT", 1, 0),
@@ -91,6 +112,14 @@ def _rag_env_int(name: str, default: int) -> int:
 
 
 def _initialize_rag_settings(connection: sqlite3.Connection) -> None:
+    """Create or migrate the global search-settings tables (fast path first).
+
+    Return early if rag_search_settings already has retrieval_k. Otherwise
+    recheck under the write lock, then create the settings and embedding
+    tables if the settings table is missing, or add retrieval_k and
+    backfill it as MAX(10, reranker_top_n). A fresh settings table uses
+    RAG_RETRIEVAL_K when set, or max(10, top_n) when it is absent.
+    """
     exists = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE name = 'rag_search_settings'"
     ).fetchone()
@@ -165,6 +194,14 @@ def _initialize_rag_settings(connection: sqlite3.Connection) -> None:
 
 
 def _initialize_profile_reranking(connection: sqlite3.Connection) -> None:
+    """Create or migrate the per-profile reranker table (fast path first).
+
+    Same three-case pattern as ``_initialize_rag_settings``. On creation the
+    table is seeded from the global settings for every existing profile, and
+    an AFTER INSERT trigger copies the global defaults to future profiles.
+    Migration adds retrieval_k (backfilled as MAX(10, top_n)) and rebuilds
+    the trigger.
+    """
     exists = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE name = 'profile_reranking'"
     ).fetchone()
@@ -357,6 +394,12 @@ def _database_path(db_path: str | Path | None) -> Path:
 
 
 def _connect_database(db_path: str | Path | None) -> sqlite3.Connection:
+    """Open one connection for a single operation, foreign keys enabled.
+
+    The parent directory is created when missing. Each public operation
+    closes its connection afterwards, keeping SQLite's file locking as the
+    only cross-process serialization.
+    """
     path = _database_path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -365,6 +408,13 @@ def _connect_database(db_path: str | Path | None) -> sqlite3.Connection:
 
 
 def _initialize_legacy_schema(connection: sqlite3.Connection) -> None:
+    """Create the legacy configuration table once, then enforce its shape.
+
+    Seeded from ``_DEFAULTS`` plus the environment on a fresh database;
+    existing rows are never overwritten (INSERT OR IGNORE). The table is
+    retained as an archive — later versions read and write the profiles
+    table instead — and any other stored shape raises RuntimeError.
+    """
     existing = connection.execute(
         "SELECT type FROM sqlite_master WHERE name = ?", ("configuration",)
     ).fetchone()
@@ -414,6 +464,15 @@ def get_activation_policy() -> tuple[int, set[int]]:
 
 
 def _create_profiles(connection: sqlite3.Connection, values: dict[str, str]) -> None:
+    """Create the profiles table and the historical profiles 1 and 2.
+
+    Profiles 1 and 2 always exist, even when MAX_PROFILES is 1. Saved
+    values (from the legacy archive on first migration, or the environment
+    on a fresh install) seed model and prompt once. On a fresh install
+    RAG_SYSTEM_PROMPT_2 additionally inherits RAG_SYSTEM_PROMPT when
+    neither the archive nor the environment provides it, and profile 2
+    shares profile 1's corpus unless RAG_DOCS_DIR_2 designates a second.
+    """
     _, required = get_activation_policy()
     connection.execute(
         "CREATE TABLE profiles ("
@@ -448,7 +507,15 @@ def _create_profiles(connection: sqlite3.Connection, values: dict[str, str]) -> 
 
 
 def _initialize_schema(connection: sqlite3.Connection) -> None:
-    """Validate and migrate tables within the caller's transaction."""
+    """Validate and migrate tables within the caller's transaction.
+
+    Sequence: version gate (0 → 1 through the legacy archive), profiles
+    table creation or exact-layout check, global reranker settings and
+    per-profile reranker migration, restoration of deleted historical
+    profiles, then slots (version 2) and corpora (version 3). The version
+    0 gate, profiles-table creation and RAG settings migrations recheck
+    their conditions under the write lock.
+    """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if version not in (0, 1, 2, 3):
         raise RuntimeError("Unsupported configuration database version.")
@@ -559,6 +626,13 @@ def get_public_page() -> tuple[int, str | None]:
 
 
 def publish_public_page(revision: int, content: str) -> int:
+    """Publish page content with optimistic concurrency on the revision.
+
+    The caller's revision must match the stored one (0 when unpublished);
+    a mismatch raises PublicPageConflictError instead of overwriting a
+    concurrent publication. The check and the write share the same
+    BEGIN IMMEDIATE transaction. Returns the new revision.
+    """
     with closing(_connect_database(None)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
@@ -749,7 +823,15 @@ def get_profile(profile_id: int, db_path: str | Path | None = None) -> Profile:
 
 
 def _ensure_required_profiles(connection: sqlite3.Connection) -> None:
-    """Enable historical profiles and retain optional profiles in slot order."""
+    """Enable historical profiles and retain optional profiles in slot order.
+
+    Required profiles (1, or 1 and 2 when MAX_PROFILES allows) are
+    (re)activated here. When activation exceeds capacity, keep optional
+    profiles in slot order, followed by unslotted profiles in ID order.
+    Deactivate the profiles beyond capacity.
+    Deactivation only flips is_active: saved settings, slots and corpora
+    are never deleted.
+    """
     if not connection.in_transaction:
         connection.execute("BEGIN IMMEDIATE")
     maximum, required = get_activation_policy()
@@ -981,7 +1063,13 @@ def _initialize_slots(connection: sqlite3.Connection) -> None:
 
 
 def _sync_slots(connection: sqlite3.Connection) -> None:
-    """Keep occupied positions stable when legacy activation operations are used."""
+    """Keep occupied positions stable when legacy activation operations are used.
+
+    Active profiles keep their positions; gaps are filled from the lowest
+    free position, required profiles first. The activation set is re-read
+    after the write lock is taken, since another connection may have
+    changed activation in the meantime.
+    """
     maximum, required = get_activation_policy()
     active = {
         row[0]
@@ -1045,7 +1133,11 @@ def _read_slot_state(
 def get_profile_slots(
     db_path: str | Path | None = None,
 ) -> tuple[list[Profile], list[ProfileSlot]]:
-    """Return all profiles and exactly MAX_PROFILES display slots in one snapshot."""
+    """Return all profiles and exactly MAX_PROFILES display slots in one snapshot.
+
+    Initialization runs before the read transaction opens, so a migration
+    triggered during a read cannot conflict with the deferred BEGIN.
+    """
     with closing(_connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         if not connection.in_transaction:
@@ -1143,6 +1235,12 @@ def _corpus_docs_dir(profile_id: int) -> str:
 
 
 def _ensure_corpora(connection: sqlite3.Connection) -> None:
+    """Guarantee one permanent corpus per profile, never removing existing ones.
+
+    Missing corpora are created from the deployment directories (see
+    ``_corpus_docs_dir``); existing rows, including administrator-renamed
+    ones, are left untouched.
+    """
     missing = connection.execute(
         "SELECT id, label FROM profiles WHERE id NOT IN (SELECT owner_profile_id FROM rag_corpora)"
     ).fetchall()
