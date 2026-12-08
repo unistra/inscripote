@@ -1241,18 +1241,20 @@ def test_documents_move_and_delete_notices_use_upload_location(
     document_upload_page, monkeypatch, profil, operation
 ):
     path = Path(__file__).parent.parent / "ui/pages/documents.py"
+    corpus_info = {}
     # AppTest cannot click ButtonColumn cells; open the real dialogs from a test button.
     at = AppTest.from_string(
         f"""
 import runpy
 import streamlit as st
+from ui.components.document_actions import _delete_dialog, _move_dialog
 st.session_state['backend_rag_mode'] = True
-page = runpy.run_path({str(path)!r})
+runpy.run_path({str(path)!r})
 if st.button('Open document dialog', key='open_test_dialog'):
     if {operation!r} == 'move':
-        page['_move_dialog']({profil!r}, 'faq/guide.txt', ['faq', 'target'])
+        _move_dialog({profil!r}, 'used', 'faq/guide.txt', ['faq', 'target'], {corpus_info!r})
     else:
-        page['_delete_dialog']({profil!r}, 'faq/guide.txt')
+        _delete_dialog({profil!r}, 'used', 'faq/guide.txt', {corpus_info!r})
 """,
         default_timeout=10,
     )
@@ -5388,6 +5390,46 @@ def test_documents_shared_and_own_status_follow_displayed_corpus(
     assert not any("12/07/2026" in item.value for item in at.caption)
     assert not any(button.key == "btn_reindex_2" for button in at.button)
     changed.assert_not_called()
+
+
+def test_documents_own_corpus_mutation_and_reindex_stay_on_own_scope(
+    document_upload_page, profile_data, monkeypatch
+):
+    # Chat uses profile 2's corpus while profile 1 manages its own: the upload,
+    # the reindex trigger and the status polling must all stay on scope="own".
+    at, upload = document_upload_page
+    profile_data["profiles"][0]["rag_context_profile_id"] = 2
+    monkeypatch.setattr(
+        api_client,
+        "list_documents",
+        lambda profil, **kwargs: {
+            "documents": [],
+            "shared": kwargs.get("scope") != "own",
+        },
+    )
+    reindex = Mock()
+    outcome = {"status": "FAILED", "error": "Indexing failed"}
+    status = Mock(return_value=outcome)
+    monkeypatch.setattr(api_client, "trigger_reindex", reindex)
+    monkeypatch.setattr(api_client, "get_reindex_status", status)
+    at.run()
+    at.button(key="rag_manage_own_button_1").click().run()
+    _run_add_dialog(at)
+    at.file_uploader(key="upload_add_1_own").set_value(
+        [("guide.txt", b"Guide", "text/plain")]
+    )
+    _run_add_dialog(at)
+    at.button(key="btn_add_1_own").click()
+    _run_add_dialog(at)
+    assert not at.exception
+    upload.assert_called_once_with("1", "guide.txt", b"Guide", scope="own")
+    at.button(key="btn_reindex_1").click().run()
+    reindex.assert_called_once_with("1", scope="own")
+    status.assert_called_once_with("1", scope="own")
+    reindex_state = at.session_state["rag_reindex"]
+    assert reindex_state["1_own"]["last_status"] == outcome
+    assert not reindex_state["1_own"]["polling"]
+    assert reindex_state["1"]["last_status"] is None
 
 
 def test_documents_external_owner_change_drops_previous_corpus_polling(

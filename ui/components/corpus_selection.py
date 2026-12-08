@@ -1,12 +1,5 @@
 """Corpus selection, shared-corpus navigation and corpus creation for the documents page.
 
-Moved verbatim from ``ui/pages/documents.py`` (PR 13): chat corpus mode radio,
-shared-corpus selector, own-corpus creation/copy panel and the
-``_render_corpus_controls`` entry point. Session-state keys (``rag_chat_mode_*``,
-``rag_context_*``, ``rag_saved_owner_*``, ``rag_manage_own_*``, ``rag_scope_*``,
-``rag_document_view_*``, ``rag_notices``, ``rag_reindex``) and widget callbacks
-are unchanged. The only signature change: ``_render_corpus_controls`` takes
-``profile_data`` explicitly instead of reading the page script's global.
 """
 
 from collections.abc import Callable

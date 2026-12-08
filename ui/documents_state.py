@@ -6,8 +6,6 @@ changed ``RAG_MAX_UPLOAD_SIZE_MB`` is picked up on rerun (module imports are
 cached, module-level constants would freeze). The backend reads its own
 parameter independently (``core/rag/documents.py``).
 
-Moved verbatim from ``ui/pages/documents.py`` (PR 13), except the 413 message
-which now calls ``max_upload_size_mb()``.
 """
 
 import httpx
