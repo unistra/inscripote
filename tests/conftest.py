@@ -85,3 +85,72 @@ def corpus_paths(config_db):
         return None
 
     return configure
+
+
+@pytest.fixture
+def llm_clients():
+    import asyncio
+
+    import httpx
+
+    clients = []
+    close = httpx.AsyncClient.aclose
+    yield clients
+    for instance in clients:
+        if not instance.is_closed:
+            asyncio.run(close(instance))
+
+
+@pytest.fixture
+def strict_llm_transport(monkeypatch, llm_clients):
+    # Imports différés : `main` ne doit être importé qu'après l'isolation de
+    # pytest_configure, et uniquement si un test demande ce transport.
+    import json
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    import main
+    from core import chat as core_chat
+
+    monkeypatch.setattr(
+        main.chat_settings, "api_url", "https://llm.invalid/v1/chat/completions"
+    )
+    monkeypatch.setattr(main.chat_settings, "api_key", "llm-only-test-key")
+    # Les deux sources doivent rester cohérentes : la page rend la clé globale,
+    # la route valide la clé des settings.
+    monkeypatch.setattr(main, "CHATBOT_ACCESS_KEY", "chat-only-test-key")
+    monkeypatch.setattr(main.chat_settings, "access_key", "chat-only-test-key")
+    async_client = httpx.AsyncClient
+
+    def install(expected_payload, response):
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            assert request.method == "POST"
+            assert str(request.url) == "https://llm.invalid/v1/chat/completions"
+            assert request.headers["Authorization"] == "Bearer llm-only-test-key"
+            assert request.headers["Content-Type"] == "application/json"
+            assert json.loads(request.content) == expected_payload
+            if isinstance(response, BaseException):
+                raise response
+            if callable(response):
+                return response(request)
+            return response
+
+        def create_client(*args, **kwargs):
+            instance = async_client(
+                *args,
+                **kwargs,
+                transport=httpx.MockTransport(handle),
+                trust_env=False,
+            )
+            instance.aclose = AsyncMock(wraps=instance.aclose)
+            llm_clients.append(instance)
+            return instance
+
+        monkeypatch.setattr(core_chat.httpx, "AsyncClient", create_client)
+        return requests
+
+    return install
