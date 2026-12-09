@@ -182,7 +182,7 @@ def test_global_cancellation_waits_for_running_cleanup(
 
 
 def test_cancelled_reindex_waits_for_ingestion(tmp_path, monkeypatch):
-    """A3 : Une réindexation annulée attend la fin du thread d'ingestion."""
+    """Une réindexation annulée attend la fin du thread d'ingestion."""
     docs1, _ = _setup(tmp_path, monkeypatch)
 
     # Simuler une ingestion longue

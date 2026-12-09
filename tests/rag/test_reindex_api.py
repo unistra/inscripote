@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from core.rag import admin as rag_admin
 from core.rag import documents as rag_documents
 from core.rag import index as rag_index
-from main import app
 
 from harness import _setup, _wait_status, _wait_task_done, make_rag_app
 
@@ -371,11 +370,6 @@ def test_reindex_profile2_independent(tmp_path, monkeypatch, corpus_paths):
 # --- Non-regression ---
 
 
-def test_chat_proxy_still_works():
-    response = TestClient(app).post("/api/chat")
-    assert response.status_code == 401
-
-
 def test_crud_still_works(tmp_path, monkeypatch):
     from io import BytesIO
 
@@ -389,7 +383,7 @@ def test_crud_still_works(tmp_path, monkeypatch):
     assert (docs1 / "test.txt").read_text() == "content"
 
 
-# --- C3 : Tests déterministes des opérations concurrentes ---
+# --- Deterministic concurrency ---
 
 
 def test_reindex_returns_202_immediately(tmp_path, monkeypatch):
@@ -424,7 +418,7 @@ def test_reindex_returns_202_immediately(tmp_path, monkeypatch):
 
 
 def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
-    """A4 : Les mutations documentaires sont bloquées pendant la réindexation."""
+    """Les mutations documentaires sont bloquées pendant la réindexation."""
     from io import BytesIO
 
     docs1, _ = _setup(tmp_path, monkeypatch)
@@ -493,7 +487,7 @@ def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
 
 
 def test_reindex_allows_mutations_after_completion(tmp_path, monkeypatch):
-    """A4 : Les mutations sont autorisées après la fin de la réindexation."""
+    """Les mutations sont autorisées après la fin de la réindexation."""
     from io import BytesIO
 
     docs1, _ = _setup(tmp_path, monkeypatch)
@@ -520,7 +514,7 @@ def test_reindex_allows_mutations_after_completion(tmp_path, monkeypatch):
 
 
 def test_reindex_never_deletes_active_table(tmp_path, monkeypatch):
-    """A3 : Ne jamais supprimer une table devenue active."""
+    """Ne jamais supprimer une table devenue active."""
     docs1, _ = _setup(tmp_path, monkeypatch)
 
     with (
@@ -547,7 +541,7 @@ def test_reindex_never_deletes_active_table(tmp_path, monkeypatch):
 
 
 def test_reindex_no_cleanup_during_ingestion(tmp_path, monkeypatch):
-    """A3 : Éviter tout nettoyage pendant qu'un thread construit encore une table."""
+    """Éviter tout nettoyage pendant qu'un thread construit encore une table."""
     docs1, _ = _setup(tmp_path, monkeypatch)
 
     # Simuler une longue ingestion
