@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from db import config_store as store
+from db.connection import connect_database, database_path
 
 
 @pytest.fixture(autouse=True)
@@ -371,7 +372,7 @@ def test_unknown_profiles_and_invalid_contexts_do_not_change_storage(
 
 def test_database_constraints_and_stable_ids(config_db):
     created = store.create_profile("Vide")
-    with closing(store._connect_database(config_db)) as connection, connection:
+    with closing(connect_database(config_db)) as connection, connection:
         assert connection.execute("PRAGMA foreign_keys").fetchone() == (1,)
         for statement, parameters in (
             ("UPDATE profiles SET is_active = ? WHERE id = 3", (2,)),
@@ -499,7 +500,7 @@ def test_reranker_migration_copies_defaults_and_preserves_independent_profiles(
     import sqlite3
     from contextlib import closing
 
-    path = store._database_path(None)
+    path = database_path(None)
     inactive = store.create_profile("Profil archivé")
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("DROP TRIGGER initialize_profile_reranking")
@@ -528,7 +529,7 @@ def test_reranker_migration_copies_defaults_and_preserves_independent_profiles(
 
 def test_retrieval_k_migration_uses_max_of_10_and_top_n(monkeypatch):
     """Existing profiles get retrieval_k = max(10, top_n) on migration."""
-    path = store._database_path(None)
+    path = database_path(None)
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("DROP TRIGGER IF EXISTS initialize_profile_reranking")
         connection.execute("ALTER TABLE rag_search_settings DROP COLUMN retrieval_k")
@@ -558,7 +559,7 @@ class _BarrierConnection(sqlite3.Connection):
 
 def test_concurrent_retrieval_k_migration(config_db, monkeypatch):
     """Two connections racing on a missing retrieval_k column both succeed."""
-    path = store._database_path(None)
+    path = database_path(None)
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("DROP TRIGGER IF EXISTS initialize_profile_reranking")
         connection.execute("ALTER TABLE rag_search_settings DROP COLUMN retrieval_k")

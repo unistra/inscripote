@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+from db import public_page_store
+from db.connection import connect_database
 from shared.profile_names import normalize_profile_name
 
 _DEFAULTS = {
@@ -267,7 +269,7 @@ def _initialize_profile_reranking(connection: sqlite3.Connection) -> None:
 
 
 def get_embedding_settings(corpus_id: int | None = None) -> EmbeddingSettings:
-    with closing(_connect_database(None)) as connection:
+    with closing(connect_database(None)) as connection:
         row = connection.execute(
             "SELECT model, dimensions FROM rag_corpus_embedding WHERE corpus_id = ?",
             (corpus_id,),
@@ -280,7 +282,7 @@ def get_embedding_settings(corpus_id: int | None = None) -> EmbeddingSettings:
 
 
 def save_embedding_settings(corpus_id: int, settings: EmbeddingSettings) -> None:
-    with closing(_connect_database(None)) as connection, connection:
+    with closing(connect_database(None)) as connection, connection:
         connection.execute(
             """INSERT INTO rag_corpus_embedding VALUES (?, ?, ?)
             ON CONFLICT(corpus_id) DO UPDATE SET
@@ -290,7 +292,7 @@ def save_embedding_settings(corpus_id: int, settings: EmbeddingSettings) -> None
 
 
 def get_reranker_settings() -> RerankerSettings:
-    with closing(_connect_database(None)) as connection:
+    with closing(connect_database(None)) as connection:
         enabled, model, top_n, retrieval_k = connection.execute(
             "SELECT reranker_enabled, reranker_model, reranker_top_n, retrieval_k FROM rag_search_settings"
         ).fetchone()
@@ -328,7 +330,7 @@ def save_profile_reranker(
 ) -> RerankerSettings:
     _validate_id(profile_id)
     enabled, model, top_n, retrieval_k = settings
-    with closing(_connect_database(None)) as connection, connection:
+    with closing(connect_database(None)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         current = _find_profile(connection, profile_id).reranker
@@ -385,26 +387,6 @@ def _available_profile_label(connection: sqlite3.Connection, profile_id: int) ->
 def legacy_context_id(profile_id: int, secondary_docs_dir: str) -> int:
     """Historical corpus associations follow deployment settings, not saved models."""
     return 1 if profile_id == 2 and not secondary_docs_dir else profile_id
-
-
-def _database_path(db_path: str | Path | None) -> Path:
-    if db_path is not None:
-        return Path(db_path)
-    return Path(os.getenv("CONFIG_DB_PATH", "config/config.sqlite3"))
-
-
-def _connect_database(db_path: str | Path | None) -> sqlite3.Connection:
-    """Open one connection for a single operation, foreign keys enabled.
-
-    The parent directory is created when missing. Each public operation
-    closes its connection afterwards, keeping SQLite's file locking as the
-    only cross-process serialization.
-    """
-    path = _database_path(db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
 
 
 def _initialize_legacy_schema(connection: sqlite3.Connection) -> None:
@@ -599,53 +581,14 @@ def initialize_database(
     The caller must load any environment file before the first initialization.
     The legacy configuration table is retained as an archive, not a write target.
     """
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         _ensure_required_profiles(connection)
         _sync_slots(connection)
         _ensure_corpora(connection)
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS public_page ("
-            "id INTEGER PRIMARY KEY CHECK(id = 1), "
-            "revision INTEGER NOT NULL, content TEXT NOT NULL)"
-        )
+        public_page_store.ensure_schema(connection)
         if validate_startup:
             _validate_startup_models(connection)
-
-
-class PublicPageConflictError(RuntimeError):
-    """The public page was published by another editor."""
-
-
-def get_public_page() -> tuple[int, str | None]:
-    with closing(_connect_database(None)) as connection:
-        row = connection.execute(
-            "SELECT revision, content FROM public_page WHERE id = 1"
-        ).fetchone()
-    return row if row is not None else (0, None)
-
-
-def publish_public_page(revision: int, content: str) -> int:
-    """Publish page content with optimistic concurrency on the revision.
-
-    The caller's revision must match the stored one (0 when unpublished);
-    a mismatch raises PublicPageConflictError instead of overwriting a
-    concurrent publication. The check and the write share the same
-    BEGIN IMMEDIATE transaction. Returns the new revision.
-    """
-    with closing(_connect_database(None)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute(
-            "SELECT revision FROM public_page WHERE id = 1"
-        ).fetchone()
-        if revision != (row[0] if row is not None else 0):
-            raise PublicPageConflictError
-        connection.execute(
-            "INSERT INTO public_page VALUES (1, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, content = excluded.content",
-            (revision + 1, content),
-        )
-    return revision + 1
 
 
 def _validate_startup_models(connection: sqlite3.Connection) -> None:
@@ -707,7 +650,7 @@ def _read_config(connection: sqlite3.Connection) -> dict[str, str]:
 
 def get_config(db_path: str | Path | None = None) -> dict[str, str]:
     """Read saved settings with environment/default fallbacks; initialize if absent."""
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         return _read_config(connection)
 
@@ -723,7 +666,7 @@ def update_configs(
             raise ValueError(f"Unsupported configuration key: {key!r}")
         if not isinstance(value, str):
             raise TypeError("Configuration values must be strings.")
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         _read_config(connection)
@@ -805,7 +748,7 @@ def list_profiles(
     db_path: str | Path | None = None, *, active_only: bool = False
 ) -> list[Profile]:
     """Return profiles in stable ID order, including inactive ones by default."""
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         return [
             profile
@@ -817,7 +760,7 @@ def list_profiles(
 def get_profile(profile_id: int, db_path: str | Path | None = None) -> Profile:
     """Read a profile regardless of activation, or raise KeyError if unknown."""
     _validate_id(profile_id)
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         return _find_profile(connection, profile_id)
 
@@ -894,7 +837,7 @@ def update_profile(
     """Update settings atomically; activation is a separate operation."""
     _validate_id(profile_id)
     _validate_changes(changes)
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         return _update_profile(connection, profile_id, changes)
@@ -940,7 +883,7 @@ def create_profile(
     _validate_changes({"label": label})
     if source_profile_id is not None:
         _validate_id(source_profile_id)
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         _ensure_required_profiles(connection)
@@ -1003,7 +946,7 @@ def set_active_profiles(
 ) -> list[Profile]:
     """Explicitly replace active IDs, respecting required IDs and capacity."""
     active = {_validate_id(profile_id) for profile_id in profile_ids}
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         _write_active_profiles(connection, active)
@@ -1017,7 +960,7 @@ def set_profile_active(
     _validate_id(profile_id)
     if type(is_active) is not bool:
         raise TypeError("is_active must be a boolean.")
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         _find_profile(connection, profile_id)
@@ -1138,7 +1081,7 @@ def get_profile_slots(
     Initialization runs before the read transaction opens, so a migration
     triggered during a read cannot conflict with the deferred BEGIN.
     """
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         if not connection.in_transaction:
             connection.execute("BEGIN")
@@ -1175,7 +1118,7 @@ def assign_profile_slot(
         raise ValueError("Invalid slot assignment.")
     if label is None and source_profile_id is not None:
         raise ValueError("A source requires profile creation.")
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         profiles, slots = _read_slot_state(connection)
@@ -1294,7 +1237,7 @@ def _initialize_corpora(connection: sqlite3.Connection) -> None:
 
 def list_corpora(db_path: str | Path | None = None) -> list[RagCorpus]:
     """Read permanent corpora, including those belonging to inactive profiles."""
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)
         return [
             RagCorpus(*row)
@@ -1318,7 +1261,7 @@ def rename_corpus(
     _validate_id(owner_profile_id)
     if not isinstance(display_name, str) or not display_name.strip():
         raise ValueError("Corpus name must not be blank.")
-    with closing(_connect_database(db_path)) as connection, connection:
+    with closing(connect_database(db_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _initialize_schema(connection)
         cursor = connection.execute(

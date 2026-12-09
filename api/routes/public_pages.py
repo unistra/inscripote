@@ -28,6 +28,7 @@ from core.public_page import (
     page_context,
 )
 from db import config_store
+from db import public_page_store
 
 
 @dataclass
@@ -49,7 +50,7 @@ class PublicPagesSettings:
 
 
 def _public_page_settings(context: dict) -> PageDraft:
-    revision, content = config_store.get_public_page()
+    revision, content = public_page_store.get_public_page()
     page = PublicPage.model_validate_json(content) if content else initial_page(context)
     return PageDraft(revision=revision, page=page)
 
@@ -225,10 +226,10 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
         _require_customizable_template(settings)
         with storage_errors():
             try:
-                revision = config_store.publish_public_page(
+                revision = public_page_store.publish_public_page(
                     draft.revision, draft.page.model_dump_json()
                 )
-            except config_store.PublicPageConflictError as error:
+            except public_page_store.PublicPageConflictError as error:
                 raise HTTPException(
                     status_code=409,
                     detail="La page a été publiée ailleurs. Rechargez la version publiée.",

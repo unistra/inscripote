@@ -2,7 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import sqlite3
-from db import config_store
+from db.connection import database_path
 from io import BytesIO
 
 import pytest
@@ -27,7 +27,7 @@ def _setup_dirs(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
     monkeypatch.setenv("RAG_DOCS_DIR_2", "")
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -46,7 +46,7 @@ def _setup_dirs_shared(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
     monkeypatch.setenv("RAG_DOCS_DIR_2", "")
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -67,7 +67,7 @@ def _setup_dirs_independent(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
     monkeypatch.setenv("RAG_DOCS_DIR_2", str(docs2))
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(

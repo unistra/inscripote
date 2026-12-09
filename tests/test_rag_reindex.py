@@ -27,6 +27,7 @@ from core.rag import admin as rag_admin
 from core.rag import documents as rag_documents
 from core.rag import index as rag_index
 from db import config_store
+from db.connection import database_path
 import main
 from core import chat_logs
 from main import app
@@ -49,7 +50,7 @@ def _setup(tmp_path, monkeypatch, docs_dir_2=""):
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(lancedb_dir))
     monkeypatch.setenv("LANCEDB_PATH", str(lancedb_dir))
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -92,7 +93,7 @@ def local_rag(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_RERANKER_MODEL", "test-reranker")
     monkeypatch.setenv("RAG_RERANKER_TOP_N", "2")
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
