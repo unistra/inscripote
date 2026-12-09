@@ -6,9 +6,20 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from fastapi import FastAPI
+
 from core.rag import admin as rag_admin
 from core.rag import index as rag_index
+from api.routes.rag_admin import admin_rag_router
 from db.connection import database_path
+
+
+def make_rag_app() -> FastAPI:
+    """Mount the RAG admin router on a fresh app; workers.py keeps its own copy
+    because the runpy child process only resolves imports from the repo root."""
+    app = FastAPI()
+    app.include_router(admin_rag_router)
+    return app
 
 
 def _setup(tmp_path, monkeypatch, docs_dir_2=""):

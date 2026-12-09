@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock
 import lancedb
 import httpx
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from core.rag import search as rag
 from core.rag import admin as rag_admin
@@ -21,26 +20,22 @@ from db import config_store
 import main
 from core import chat_logs
 from main import app
-from api.routes.rag_admin import admin_rag_router
+from harness import make_rag_app
 
 
-rag_app = FastAPI()
-rag_app.include_router(admin_rag_router)
+rag_app = make_rag_app()
 client = TestClient(rag_app)
 ADMIN_TOKEN = os.getenv("ADMIN_API_TOKEN", "test-admin-token")
 AUTH = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
 
 
 @pytest.fixture
-def dynamic_corpora(local_rag, monkeypatch):
+def dynamic_corpora(local_rag, monkeypatch, reset_rag_state):
     """Build real independent and shared corpora beyond the historical IDs."""
     docs1, docs2, _ = local_rag
     monkeypatch.setenv("MAX_PROFILES", "5")
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
+    reset_rag_state()
     monkeypatch.setattr(rag_index, "_in_use_counts", {})
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
-    monkeypatch.setattr(rag_admin, "_corpus_locks", {})
     owner = config_store.create_profile("Gamma")
     config_store.update_profile(owner.id, {"rag_context_profile_id": owner.id})
     shared = config_store.create_profile("Gamma copy", source_profile_id=owner.id)
@@ -461,14 +456,14 @@ def test_real_dynamic_rag_shares_documents_and_reindexes_one_context(
         assert database.table.count_rows() == 4
 
 
-def test_real_documentary_copy_builds_independent_index(local_rag, monkeypatch):
+def test_real_documentary_copy_builds_independent_index(
+    local_rag, monkeypatch, reset_rag_state
+):
     """Exercise actual document copying and LanceDB with only SDK HTTP intercepted."""
     docs1, docs2, requests = local_rag
     (docs1 / "nested/empty").mkdir(parents=True)
     monkeypatch.setenv("MAX_PROFILES", "3")
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_corpus_locks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
+    reset_rag_state()
     target = config_store.create_profile("Independent copy")
     target_directory = Path(config_store.get_corpus(target.id).docs_dir)
     rag_index.bootstrap_if_needed("1", str(docs1))
@@ -761,12 +756,10 @@ def test_existing_index_gains_source_url_only_after_reindex(local_rag, monkeypat
 
 @pytest.mark.parametrize("failure", ["embedding", "vector", "reader"])
 def test_failed_ingestion_keeps_published_index_and_last_success(
-    local_rag, monkeypatch, failure
+    local_rag, monkeypatch, reset_rag_state, failure
 ):
     docs1, docs2, _ = local_rag
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+    reset_rag_state()
     monkeypatch.setattr(rag_admin, "_delayed_pending_deletions", AsyncMock())
 
     async def reindex():
@@ -817,12 +810,10 @@ def test_failed_ingestion_keeps_published_index_and_last_success(
 
 
 def test_embedding_changes_publish_per_corpus_and_preserve_previous_index(
-    local_rag, monkeypatch
+    local_rag, monkeypatch, reset_rag_state
 ):
     docs1, docs2, requests = local_rag
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+    reset_rag_state()
     monkeypatch.setattr(rag_admin, "_delayed_pending_deletions", AsyncMock())
     rag_index.bootstrap_if_needed("1", str(docs1))
     rag_index.bootstrap_if_needed("2", str(docs2))
@@ -968,12 +959,10 @@ def test_active_index_without_metadata_is_unavailable_even_when_cached(local_rag
     assert "Réindexez" in info["embedding_error"]
 
 
-def test_reindex_does_not_call_reranker(local_rag, monkeypatch):
+def test_reindex_does_not_call_reranker(local_rag, monkeypatch, reset_rag_state):
     """build_index and validate_new_table must not invoke the reranker."""
     docs1, _, requests = local_rag
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+    reset_rag_state()
     monkeypatch.setattr(rag_admin, "_delayed_pending_deletions", AsyncMock())
     config_store.save_profile_reranker(
         1, config_store.RerankerSettings(True, "test-reranker", 2, 10)

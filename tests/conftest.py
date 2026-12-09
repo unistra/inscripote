@@ -154,3 +154,27 @@ def strict_llm_transport(monkeypatch, llm_clients):
         return requests
 
     return install
+
+
+@pytest.fixture
+def reset_rag_state(monkeypatch):
+    """Remet à zéro les quatre objets de coordination process-wide de core.rag.
+
+    Renvoie un callable à appeler à l'endroit exact du montage concerné ; les
+    variantes propres à un scénario (compteurs d'usage, différé de nettoyage,
+    chemins) restent des setattr explicites à côté de l'appel. Imports
+    différés : ce conftest est chargé avant pytest_configure, qui isole
+    l'environnement (voir plus haut) ; core.rag lit des variables d'environnement.
+    """
+    import asyncio
+
+    from core.rag import admin as rag_admin
+    from core.rag import index as rag_index
+
+    def reset():
+        monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
+        monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
+        monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+        monkeypatch.setattr(rag_admin, "_corpus_locks", {})
+
+    return reset

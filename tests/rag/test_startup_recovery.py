@@ -18,7 +18,7 @@ from harness import _setup
 @pytest.mark.parametrize("rag_enabled", [False, True])
 @pytest.mark.parametrize("corpus", ["absent", "empty", "populated"])
 def test_real_startup_creates_stores_preserves_values_and_allows_later_reindex(
-    local_rag, tmp_path, monkeypatch, rag_enabled, corpus
+    local_rag, tmp_path, monkeypatch, reset_rag_state, rag_enabled, corpus
 ):
     """Exercise the merged startup with real stores and only SDK HTTP stubbed."""
     root = tmp_path / "fresh"
@@ -39,10 +39,7 @@ def test_real_startup_creates_stores_preserves_values_and_allows_later_reindex(
     monkeypatch.setattr(rag, "RAG_DOCS_DIR", str(docs1))
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", str(docs2))
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(indexes))
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
-    monkeypatch.setattr(rag_admin, "_corpus_locks", {})
+    reset_rag_state()
     assert not database.exists()
     assert not indexes.exists()
     main_path = main.__file__

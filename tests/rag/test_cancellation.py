@@ -5,19 +5,16 @@ import threading
 import time
 from unittest.mock import AsyncMock, patch
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from core.rag import admin as rag_admin
 from core.rag import index as rag_index
 import main
 from main import app
-from api.routes.rag_admin import admin_rag_router
 
-from harness import _setup, _wait_task_done
+from harness import _setup, _wait_task_done, make_rag_app
 from workers import _run_reindex_worker
 
-rag_app = FastAPI()
-rag_app.include_router(admin_rag_router)
+rag_app = make_rag_app()
 ADMIN_TOKEN = os.getenv("ADMIN_API_TOKEN", "test-admin-token")
 AUTH = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
 

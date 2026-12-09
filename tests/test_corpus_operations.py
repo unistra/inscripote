@@ -20,14 +20,11 @@ from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture
-def corpora_api(config_db, monkeypatch):
+def corpora_api(config_db, monkeypatch, reset_rag_state):
     monkeypatch.setenv("MAX_PROFILES", "4")
     monkeypatch.setenv("ADMIN_API_TOKEN", "corpus-test-token")
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(config_db.parent / "indexes"))
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_corpus_locks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+    reset_rag_state()
     monkeypatch.setattr(rag_admin, "_delayed_pending_deletions", _no_cleanup)
     app = FastAPI()
     app.include_router(profiles_admin_router)
