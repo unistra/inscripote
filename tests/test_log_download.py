@@ -5,7 +5,7 @@ import zipfile
 import httpx
 import pytest
 
-from utils import api_client
+from ui import api_client
 
 
 def test_build_log_download_single(monkeypatch: pytest.MonkeyPatch) -> None:

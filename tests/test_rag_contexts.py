@@ -12,15 +12,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config_store as store
+from db import config_store as store
 import main
-import rag
-import rag_admin
-import rag_index
-from profile_resolver import resolve_chat_profile
-from rag_contexts import resolve_profile_context
-from routers.profiles_admin import profiles_admin_router
-from routers.rag_admin import admin_rag_router
+from core.rag import search as rag
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
+from core.profiles import resolve_chat_profile
+from core.rag.contexts import resolve_profile_context
+from api.routes.profiles_admin import profiles_admin_router
+from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture
@@ -36,14 +36,13 @@ def corpora(tmp_path, monkeypatch, corpus_paths):
     monkeypatch.setattr(rag, "RAG_DOCS_DIR", str(docs))
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", "")
     monkeypatch.setattr(rag, "_profiles", {})
-    monkeypatch.setattr(rag, "_profile_locks", {})
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(indexes))
     monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
     monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
     monkeypatch.setattr(rag_admin, "_reindex_locks", {})
     monkeypatch.setattr(rag_admin, "_corpus_locks", {})
     monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag_admin", rag_admin, raising=False)
+    monkeypatch.setattr(main, "admin", rag_admin, raising=False)
     app = FastAPI(lifespan=main.lifespan)
     app.include_router(admin_rag_router)
     app.include_router(profiles_admin_router)
@@ -418,7 +417,7 @@ def test_startup_bootstraps_unique_active_contexts_and_recovers_inactive_ones(
     ]
     preload_mock.assert_called_once_with()
     if bootstrap_fails:
-        with patch.object(main.httpx, "AsyncClient") as upstream:
+        with patch("core.chat.httpx.AsyncClient") as upstream:
             response = TestClient(namespace["app"]).post(
                 f"/api/chat?type={shared.id}",
                 headers={"Authorization": f"Bearer {main.CHATBOT_ACCESS_KEY}"},

@@ -9,7 +9,7 @@ from threading import Barrier
 import pytest
 from fastapi.testclient import TestClient
 
-import config_store as store
+from db import config_store as store
 import main
 
 

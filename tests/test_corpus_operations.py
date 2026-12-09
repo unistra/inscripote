@@ -10,13 +10,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config_store as store
-import rag_admin
-import rag_index
-from profile_resolver import resolve_chat_profile
-from rag_contexts import resolve_profile_context
-from routers.profiles_admin import profiles_admin_router
-from routers.rag_admin import admin_rag_router
+from db import config_store as store
+from core.rag import admin as rag_admin
+from core.rag import index as rag_index
+from core.profiles import resolve_chat_profile
+from core.rag.contexts import resolve_profile_context
+from api.routes.profiles_admin import profiles_admin_router
+from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture
@@ -574,7 +574,7 @@ def test_startup_isolates_interrupted_copy_collision(corpora_api, monkeypatch):
     import uuid
 
     import main
-    import rag
+    from core.rag import search as rag
 
     store.update_profile(2, {"rag_context_profile_id": 2})
     destination = _documents(1)
@@ -807,7 +807,7 @@ def test_empty_bootstrap_never_creates_index(corpora_api):
 def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
     corpora_api, monkeypatch
 ):
-    import rag
+    from core.rag import search as rag
     from unittest.mock import Mock
 
     source = _documents(1)
@@ -847,10 +847,12 @@ def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
                 == 202
             )
             assert entered.wait(2)
-            result = asyncio.run(
-                rag.inject_context([{"role": "user", "content": "Question"}], "1")
+            messages, _, _ = asyncio.run(
+                rag.inject_context_with_docs(
+                    [{"role": "user", "content": "Question"}], "1"
+                )
             )
-            assert "Published reference" in result[-1]["content"]
+            assert "Published reference" in messages[-1]["content"]
             for method, suffix, kwargs in [
                 ("POST", "documents", {"files": {"file": ("new.txt", b"No")}}),
                 (
@@ -881,7 +883,7 @@ def test_snapshot_blocks_all_mutations_but_keeps_rag_search_available(
 
 
 def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monkeypatch):
-    import rag
+    from core.rag import search as rag
     from unittest.mock import Mock
 
     monkeypatch.setattr(rag, "_profiles", {})
@@ -916,7 +918,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
             selected = resolve_chat_profile("1")
             assert selected.rag_type is not None
             task = asyncio.create_task(
-                rag.inject_context(
+                rag.inject_context_with_docs(
                     [{"role": "user", "content": "Question"}],
                     selected.rag_type,
                     selected.rag_config,
@@ -926,7 +928,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
                 assert await asyncio.to_thread(entered.wait, 2)
                 assert rag_index.is_table_in_use("table-1")
                 store.update_profile(1, {"rag_context_profile_id": 2})
-                fresh = await rag.inject_context(
+                fresh, _, _ = await rag.inject_context_with_docs(
                     [{"role": "user", "content": "Question"}], "1"
                 )
                 assert "New corpus" in fresh[-1]["content"]
@@ -939,7 +941,7 @@ def test_corpus_change_preserves_inflight_snapshot_and_agents(corpora_api, monke
                 )
             finally:
                 release.set()
-                previous = await task
+                previous, _, _ = await task
             assert "Old corpus" in previous[-1]["content"]
             assert not rag_index.is_table_in_use("table-1")
 

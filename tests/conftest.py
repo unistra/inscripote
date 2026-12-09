@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-import config_store
+from db import config_store
 
 # Dummy values so `main` imports without a .env file (CI has none).
 os.environ.setdefault("API_KEY", "test-api-key")
@@ -18,7 +18,7 @@ os.environ.setdefault("ADMIN_API_TOKEN", "test-admin-token")
 os.environ.setdefault("INDEX_TEMPLATE_FILE", "inscripote.j2")
 os.environ.setdefault("RAG_MODE", "false")
 # Keep tests hermetic: the rewriting path has dedicated tests and would
-# otherwise hit the LLM-fallback branch in the inject_context tests.
+# otherwise hit the LLM-fallback branch in the context-injection tests.
 os.environ.setdefault("RAG_REWRITE_QUERY", "false")
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from utils.settings import upload_limit_mb
+from shared.settings import upload_limit_mb
 
 
 @pytest.mark.parametrize("raw", ["", " ", "null", "invalid", "0", "-1", "1.5"])

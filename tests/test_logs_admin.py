@@ -11,9 +11,9 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-import main
 from main import app
-from routers import logs_admin
+from core import chat_logs
+from api.routes import logs_admin
 
 client = TestClient(app)
 ADMIN_TOKEN = os.getenv("ADMIN_API_TOKEN", "test-admin-token")
@@ -75,7 +75,7 @@ def test_list_logs_ignores_subdirectories(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "logs_2026-10-27.csv").write_text(
-        ",".join(main.RICH_LOG_COLUMNS) + "\n", encoding="utf-8"
+        ",".join(chat_logs.RICH_LOG_COLUMNS) + "\n", encoding="utf-8"
     )
     (log_dir / "subdir").mkdir()
     monkeypatch.setenv("LOG_DIR", str(log_dir))
@@ -124,7 +124,7 @@ def test_download_log_rich_projects_legacy_rows(tmp_path, monkeypatch):
     with path.open("w", encoding="utf-8", newline="") as file:
         csv.writer(file).writerows(
             [
-                main.HISTORICAL_LOG_COLUMNS,
+                chat_logs.HISTORICAL_LOG_COLUMNS,
                 ["2026-10-27 12:00:00", "Première ligne\nDeuxième", "Réponse"],
                 [],
                 ["#STATS", "Nombre requêtes utilisateur", 1],
@@ -133,15 +133,15 @@ def test_download_log_rich_projects_legacy_rows(tmp_path, monkeypatch):
 
     rich = logs_admin.download_log("2026-10-27", "rich")
     rows = list(csv.reader(StringIO(rich.body.decode())))
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     assert rows[1][2:4] == ["Première ligne\nDeuxième", "Réponse"]
     assert rows[1][10] == "2026-10-27 12:00:00"
     assert len(rows) == 2
 
 
 def test_download_log_historical_excludes_errors(concurrent_log):
-    main.log_to_csv(
-        main.ChatLog(request_id="failed", question="Q1", task_error="http_503")
+    chat_logs.log_to_csv(
+        chat_logs.ChatLog(request_id="failed", question="Q1", task_error="http_503")
     )
     response = logs_admin.download_log("2026-10-27")
     rows = list(csv.reader(StringIO(response.body.decode())))
@@ -157,10 +157,9 @@ def concurrent_log(tmp_path, monkeypatch):
             return cls(2026, 10, 27, 12, tzinfo=tz)
 
     log_dir = _setup_logs(tmp_path, monkeypatch, [])
-    monkeypatch.setattr(main, "LOG_DIR", str(log_dir))
-    monkeypatch.setattr(main, "datetime", FixedDateTime)
-    main.log_to_csv(
-        main.ChatLog(
+    monkeypatch.setattr(chat_logs, "datetime", FixedDateTime)
+    chat_logs.log_to_csv(
+        chat_logs.ChatLog(
             request_id="req-0",
             question="Q0",
             answer="A0",
@@ -208,8 +207,8 @@ def test_download_log_during_write(concurrent_log, monkeypatch):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         write = pool.submit(
-            main.log_to_csv,
-            main.ChatLog(
+            chat_logs.log_to_csv,
+            chat_logs.ChatLog(
                 request_id="req-1",
                 question="Q1",
                 answer="A1",
@@ -241,8 +240,8 @@ def test_download_log_rich_during_write(concurrent_log, monkeypatch):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         write = pool.submit(
-            main.log_to_csv,
-            main.ChatLog(
+            chat_logs.log_to_csv,
+            chat_logs.ChatLog(
                 request_id="req-1",
                 question="Q1",
                 answer="A1",
@@ -261,7 +260,7 @@ def test_download_log_rich_during_write(concurrent_log, monkeypatch):
 
     assert response.status_code == 200
     rows = list(csv.reader(StringIO(response.body.decode())))
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     assert len(rows) == 3  # header + 2 data
     assert rows[1][2] == "Q0"
     assert rows[2][2] == "Q1"
@@ -273,8 +272,8 @@ def test_delete_during_write_write_first(concurrent_log, monkeypatch):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         write = pool.submit(
-            main.log_to_csv,
-            main.ChatLog(
+            chat_logs.log_to_csv,
+            chat_logs.ChatLog(
                 request_id="req-1",
                 question="Q1",
                 answer="A1",
@@ -322,8 +321,8 @@ def test_delete_during_write_delete_first(concurrent_log, monkeypatch):
             assert at_unlink.wait(5)
             write_attempted = _observe_contended_lock(monkeypatch, fcntl.LOCK_EX)
             write = pool.submit(
-                main.log_to_csv,
-                main.ChatLog(
+                chat_logs.log_to_csv,
+                chat_logs.ChatLog(
                     request_id="req-1",
                     question="Q1",
                     answer="A1",
@@ -338,7 +337,7 @@ def test_delete_during_write_delete_first(concurrent_log, monkeypatch):
 
     with concurrent_log.open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
-    assert rows[0] == main.RICH_LOG_COLUMNS
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
     assert len(rows) == 4
     assert rows[1][2:4] == ["Q1", "A1"]
     assert rows[-1] == ["#STATS", "Nombre requêtes utilisateur", "1"]
@@ -399,7 +398,7 @@ def test_download_log_symlink_rejected(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     real_file = tmp_path / "real.csv"
-    real_file.write_text(main.RICH_LOG_COLUMNS[0] + "\n", encoding="utf-8")
+    real_file.write_text(chat_logs.RICH_LOG_COLUMNS[0] + "\n", encoding="utf-8")
     link_file = log_dir / "logs_2026-10-27.csv"
     link_file.symlink_to(real_file)
     monkeypatch.setenv("LOG_DIR", str(log_dir))
@@ -412,7 +411,7 @@ def test_list_logs_ignores_symlinks(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     real_file = tmp_path / "real.csv"
-    real_file.write_text(main.RICH_LOG_COLUMNS[0] + "\n", encoding="utf-8")
+    real_file.write_text(chat_logs.RICH_LOG_COLUMNS[0] + "\n", encoding="utf-8")
     link_file = log_dir / "logs_2026-10-27.csv"
     link_file.symlink_to(real_file)
     monkeypatch.setenv("LOG_DIR", str(log_dir))
@@ -541,7 +540,7 @@ def test_delete_logs_batch_symlink_rejected(tmp_path, monkeypatch):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     real_file = tmp_path / "real.csv"
-    real_file.write_text(",".join(main.RICH_LOG_COLUMNS) + "\n", encoding="utf-8")
+    real_file.write_text(",".join(chat_logs.RICH_LOG_COLUMNS) + "\n", encoding="utf-8")
     link_file = log_dir / "logs_2026-10-27.csv"
     link_file.symlink_to(real_file)
     monkeypatch.setenv("LOG_DIR", str(log_dir))

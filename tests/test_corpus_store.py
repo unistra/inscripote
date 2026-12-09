@@ -5,7 +5,7 @@ from contextlib import closing
 
 import pytest
 
-import config_store as store
+from db import config_store as store
 
 
 @pytest.mark.parametrize("secondary", [None, "", "Own prompt"])

@@ -4,7 +4,7 @@ from contextvars import ContextVar
 
 import pytest
 
-from utils.async_workers import run_blocking
+from core.async_workers import run_blocking
 
 
 def test_run_blocking_preserves_context_and_arguments():

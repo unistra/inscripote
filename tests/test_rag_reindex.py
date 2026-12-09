@@ -22,13 +22,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import rag
-import rag_admin
-import rag_index
-import config_store
+from core.rag import search as rag
+from core.rag import admin as rag_admin
+from core.rag import documents as rag_documents
+from core.rag import index as rag_index
+from db import config_store
+from db.connection import database_path
 import main
+from core import chat_logs
 from main import app
-from routers.rag_admin import admin_rag_router
+from api.routes.rag_admin import admin_rag_router
 
 rag_app = FastAPI()
 rag_app.include_router(admin_rag_router)
@@ -47,7 +50,7 @@ def _setup(tmp_path, monkeypatch, docs_dir_2=""):
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(lancedb_dir))
     monkeypatch.setenv("LANCEDB_PATH", str(lancedb_dir))
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -90,7 +93,7 @@ def local_rag(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_RERANKER_MODEL", "test-reranker")
     monkeypatch.setenv("RAG_RERANKER_TOP_N", "2")
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -249,7 +252,7 @@ def test_dynamic_shared_reader_survives_concurrent_reindexes_and_expired_purge(
 
         monkeypatch.setattr(agent.model, "ainvoke", rewrite)
         reader = asyncio.create_task(
-            rag.inject_context(
+            rag.inject_context_with_docs(
                 [
                     {"role": "user", "content": "Inscription"},
                     {"role": "assistant", "content": "Quel campus ?"},
@@ -275,7 +278,7 @@ def test_dynamic_shared_reader_survives_concurrent_reindexes_and_expired_purge(
                 await asyncio.to_thread(rag_index.process_pending_deletions)
                 assert original in conn.list_tables().tables
             release.set()
-            messages = await asyncio.wait_for(reader, 5)
+            messages, _, _ = await asyncio.wait_for(reader, 5)
             assert "campus gamma" in messages[-1]["content"]
             assert "campus delta" not in messages[-1]["content"]
             assert rag.RAG_NO_DOCS_MESSAGE not in messages[-1]["content"]
@@ -443,7 +446,7 @@ def test_real_startup_creates_stores_preserves_values_and_allows_later_reindex(
         assert not indexes.exists()
         return
     assert rag_index._read_pointer() == pointer
-    rag_admin.add_document(
+    rag_documents.add_document(
         "1", str(docs1), str(docs2), "added.txt", iter([b"Inscription tardive."])
     )
 
@@ -716,12 +719,12 @@ def test_real_rag_active_table_switch(local_rag, tmp_path):
     assert current_database.table_name == new_table
     assert rag.get_agent("2")[0] is secondary
     assert rag_index.get_active_table("2") == "rag_profile_2"
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
-    assert f"[1] {content}" in result[-1]["content"]
-    assert "campus alpha" not in result[-1]["content"]
-    assert "campus beta" not in result[-1]["content"]
+    assert f"[1] {content}" in messages[-1]["content"]
+    assert "campus alpha" not in messages[-1]["content"]
+    assert "campus beta" not in messages[-1]["content"]
     first_knowledge = first.knowledge
     assert isinstance(first_knowledge, rag_index.Knowledge)
     first_database = first_knowledge.vector_db
@@ -736,7 +739,7 @@ def test_real_rag_active_table_switch(local_rag, tmp_path):
 def test_real_dynamic_rag_shares_documents_and_reindexes_one_context(
     local_rag, monkeypatch
 ):
-    from rag_contexts import resolve_profile_context
+    from core.rag.contexts import resolve_profile_context
 
     docs1, docs2, requests = local_rag
     monkeypatch.setenv("MAX_PROFILES", "4")
@@ -789,16 +792,16 @@ def test_real_dynamic_rag_shares_documents_and_reindexes_one_context(
             profile.model,
             profile.reranker,
         ) in rag._profiles
-        result = asyncio.run(
-            rag.inject_context(
+        messages, _, _ = asyncio.run(
+            rag.inject_context_with_docs(
                 [{"role": "user", "content": "Inscription campus gamma"}],
                 str(profile.id),
             )
         )
-        assert result[0] == {"role": "system", "content": profile.system_prompt}
-        assert "campus gamma" in result[-1]["content"]
-        assert "campus alpha" not in result[-1]["content"]
-        assert "campus beta" not in result[-1]["content"]
+        assert messages[0] == {"role": "system", "content": profile.system_prompt}
+        assert "campus gamma" in messages[-1]["content"]
+        assert "campus alpha" not in messages[-1]["content"]
+        assert "campus beta" not in messages[-1]["content"]
     assert [entry.name for entry in context.docs_dir.parent.iterdir()] == [
         str(owner.id)
     ]
@@ -2014,12 +2017,12 @@ def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
                 assert corpus_lock.locked()
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.add_document(
+                    rag_documents.add_document(
                         "1", str(docs1), "", "new.txt", BytesIO(b"new")
                     )
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.replace_document(
+                    rag_documents.replace_document(
                         "1",
                         str(docs1),
                         "",
@@ -2029,7 +2032,7 @@ def test_reindex_blocks_document_mutations(tmp_path, monkeypatch):
                     )
 
                 with pytest.raises(rag_admin.ConflictError):
-                    rag_admin.delete_document("1", str(docs1), "", "existing.txt")
+                    rag_documents.delete_document("1", str(docs1), "", "existing.txt")
 
                 response = client.get("/api/admin/rag/1/documents", headers=AUTH)
                 assert response.status_code == 200
@@ -2128,7 +2131,7 @@ def test_reindex_no_cleanup_during_ingestion(tmp_path, monkeypatch):
 @pytest.mark.parametrize("task_fails", [False, True], ids=["success", "failure"])
 def test_shutdown_waits_for_reindex_tasks(monkeypatch, caplog, task_fails):
     monkeypatch.setattr(main, "RAG_MODE", True)
-    monkeypatch.setattr(main, "rag_admin", rag_admin, raising=False)
+    monkeypatch.setattr(main, "admin", rag_admin, raising=False)
     monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
     error = RuntimeError("simulated reindex failure")
 
@@ -3095,7 +3098,7 @@ def _multiproc_pending_deletes_worker(lancedb_path: str, table_name: str) -> Non
     import os as _os
 
     _os.environ["LANCEDB_PATH"] = lancedb_path
-    import rag_index as _rag_index
+    from core.rag import index as _rag_index
 
     _rag_index.LANCEDB_PATH = lancedb_path
     _rag_index._schedule_table_deletion(table_name)
@@ -3322,13 +3325,15 @@ def test_real_documentary_copy_builds_independent_index(local_rag, monkeypatch):
         },
     )
     config_store.set_active_profiles([1, 2, target.id])
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], str(target.id))
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs(
+            [{"role": "user", "content": "Inscription"}], str(target.id)
+        )
     )
-    assert result[0] == {"role": "system", "content": "Independent prompt"}
-    assert "campus alpha" in result[-1]["content"]
+    assert messages[0] == {"role": "system", "content": "Independent prompt"}
+    assert "campus alpha" in messages[-1]["content"]
     assert requests[-1][0] == "/v1/rerank"
-    rag_admin.replace_document(
+    rag_documents.replace_document(
         str(target.id),
         str(docs1),
         str(docs2),
@@ -3366,7 +3371,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
     local_rag, tmp_path, monkeypatch, reranking, documentary_header
 ):
     from agno.knowledge.reader.markdown_reader import MarkdownReader
-    from profile_resolver import resolve_chat_profile
+    from core.profiles import resolve_chat_profile
 
     docs1, _, requests = local_rag
     path = docs1 / "campus" / "guide.md"
@@ -3396,8 +3401,8 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             profile_id, (reranking, "test-reranker", 10, 10)
         )
     config_store.update_profile(2, {"rag_context_profile_id": 1})
-    monkeypatch.setattr(main, "rag", rag, raising=False)
-    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setattr(main.chat_service, "rag", rag)
+    monkeypatch.setenv("LOG_DIR", str(tmp_path / "logs"))
     rag_index.bootstrap_if_needed("1", str(docs1))
 
     table = lancedb.connect(rag_index.LANCEDB_PATH).open_table("rag_profile_1")
@@ -3440,7 +3445,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
 
     for profile in ("1", "2"):
         selected = resolve_chat_profile(profile)
-        log = main.ChatLog(
+        log = chat_logs.ChatLog(
             request_id=f"request-{profile}",
             question="Inscription",
             answer="Réponse complète.",
@@ -3449,7 +3454,7 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             rag_mode=True,
         )
         messages = asyncio.run(
-            main._inject_chat_context(
+            main.chat_service.inject_rag_context(
                 [{"role": "user", "content": log.question}], selected, log, profile
             )
         )
@@ -3477,13 +3482,13 @@ def test_source_url_survives_chunks_shared_retrieval_and_csv(
             )
         else:
             assert not any(endpoint == "/v1/rerank" for endpoint, _ in requests)
-        main.log_to_csv(log)
+        chat_logs.log_to_csv(log)
 
     csv_path = next((tmp_path / "logs").glob("*.csv"))
-    rows = main.read_rich_rows(csv_path)
+    rows = chat_logs.read_rich_rows(csv_path)
     assert len(rows) == 2
     for row in rows:
-        record = dict(zip(main.RICH_LOG_COLUMNS, row, strict=True))
+        record = dict(zip(chat_logs.RICH_LOG_COLUMNS, row, strict=True))
         contexts = json.loads(record["retrieved_contexts"])
         sources = json.loads(record["retrieved_sources"])
         assert len(contexts) == len(sources) == len(payloads)
@@ -3740,10 +3745,10 @@ def test_admin_reranker_toggle_rebuilds_cached_agent_without_reindex(local_rag):
     assert isinstance(database, rag_index.LanceDb)
     assert database.reranker is None
     requests.clear()
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
-    assert "<references>" in result[-1]["content"]
+    assert "<references>" in messages[-1]["content"]
     assert [path for path, _ in requests] == ["/embeddings"]
 
 
@@ -3832,8 +3837,8 @@ def test_retrieval_k_candidates_and_top_n_truncation(local_rag, monkeypatch):
     assert database.reranker.top_n == 4
 
     requests.clear()
-    result = asyncio.run(
-        rag.inject_context([{"role": "user", "content": "Inscription"}], "1")
+    messages, _, _ = asyncio.run(
+        rag.inject_context_with_docs([{"role": "user", "content": "Inscription"}], "1")
     )
     rerank_calls = [body for path, body in requests if path == "/v1/rerank"]
     assert len(rerank_calls) == 1
@@ -3841,7 +3846,7 @@ def test_retrieval_k_candidates_and_top_n_truncation(local_rag, monkeypatch):
 
     # Mock returns reversed(range(15)) = [14, 13, ..., 0] with scores 1.0, 0.9, ...
     # Reranker truncates to top_n=4: indices 14, 13, 12, 11.
-    refs = result[-1]["content"].split("<references>")[1].split("</references>")[0]
+    refs = messages[-1]["content"].split("<references>")[1].split("</references>")[0]
     ref_lines = [line for line in refs.strip().split("\n") if line.startswith("[")]
     assert len(ref_lines) == 4
     expected_docs = [rerank_calls[0]["documents"][idx] for idx in [14, 13, 12, 11]]
