@@ -1,6 +1,4 @@
-"""Corpus selection, shared-corpus navigation and corpus creation for the documents page.
-
-"""
+"""Corpus selection, shared-corpus navigation and corpus creation for the documents page."""
 
 from collections.abc import Callable
 

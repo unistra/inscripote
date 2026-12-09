@@ -1,6 +1,4 @@
-"""Document file management for the documents page.
-
-"""
+"""Document file management for the documents page."""
 
 from collections import Counter
 from pathlib import Path
