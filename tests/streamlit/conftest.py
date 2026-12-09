@@ -73,6 +73,12 @@ def _slot_snapshot(data):
 
 
 @pytest.fixture
+def slot_snapshot():
+    """Expose the slot-API simulation helper to domain fixtures."""
+    return _slot_snapshot
+
+
+@pytest.fixture
 def profile_data():
     return {
         "profiles": [
