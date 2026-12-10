@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import threading
-import time
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
@@ -544,9 +543,15 @@ def test_reindex_no_cleanup_during_ingestion(tmp_path, monkeypatch):
     """Éviter tout nettoyage pendant qu'un thread construit encore une table."""
     docs1, _ = _setup(tmp_path, monkeypatch)
 
-    # Simuler une longue ingestion
+    # Simuler une ingestion longue, libérée par le test
+    started = threading.Event()
+    release = threading.Event()
+
     def slow_build(table, docs):
-        time.sleep(0.5)
+        started.set()
+        assert release.wait(timeout=10.0), (
+            "L'ingestion n'a pas été libérée par le test dans le délai imparti"
+        )
 
     with (
         patch.object(rag_index, "build_index", side_effect=slow_build),
@@ -560,9 +565,12 @@ def test_reindex_no_cleanup_during_ingestion(tmp_path, monkeypatch):
         response = ctx_client.post("/api/admin/rag/1/reindex", headers=AUTH)
         assert response.status_code == 202
 
-        # Pendant l'ingestion, drop_table n'est pas appelé
-        time.sleep(0.1)
-        mock_drop.assert_not_called()
+        try:
+            # Pendant que le worker est bloqué, drop_table n'est pas appelé
+            assert started.wait(timeout=10.0), "L'ingestion n'a pas démarré"
+            mock_drop.assert_not_called()
+        finally:
+            release.set()
 
         # Attendre la fin
         _wait_task_done("1")

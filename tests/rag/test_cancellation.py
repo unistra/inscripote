@@ -185,12 +185,23 @@ def test_cancelled_reindex_waits_for_ingestion(tmp_path, monkeypatch):
     """Une réindexation annulée attend la fin du thread d'ingestion."""
     docs1, _ = _setup(tmp_path, monkeypatch)
 
-    # Simuler une ingestion longue
-    ingestion_done = threading.Event()
+    # Simuler une ingestion longue, libérée par le test
+    started = threading.Event()
+    release = threading.Event()
 
     def slow_build(table, docs):
-        time.sleep(1.0)
-        ingestion_done.set()
+        started.set()
+        assert release.wait(timeout=10.0), (
+            "L'ingestion n'a pas été libérée par le test dans le délai imparti"
+        )
+
+    # Signal levé quand la tâche annonce l'attente de la fin d'ingestion
+    wait_reached = threading.Event()
+
+    class _IngestionWaitSignal(logging.Handler):
+        def emit(self, record):
+            if "waiting for ingestion thread" in record.getMessage():
+                wait_reached.set()
 
     with (
         patch.object(rag_index, "build_index", side_effect=slow_build),
@@ -200,24 +211,54 @@ def test_cancelled_reindex_waits_for_ingestion(tmp_path, monkeypatch):
         patch.object(rag_index, "cleanup_old_tables") as mock_cleanup,
         TestClient(rag_app) as ctx_client,
     ):
-        # Déclencher la réindexation
-        response = ctx_client.post("/api/admin/rag/1/reindex", headers=AUTH)
-        assert response.status_code == 202
-        table_name = response.json()["table"]
+        handler = _IngestionWaitSignal()
+        root = logging.getLogger()
+        root.addHandler(handler)
+        try:
+            # Déclencher la réindexation
+            response = ctx_client.post("/api/admin/rag/1/reindex", headers=AUTH)
+            assert response.status_code == 202
+            table_name = response.json()["table"]
 
-        # Attendre un peu pour que l'ingestion soit en cours
-        time.sleep(0.5)
+            # Attendre que l'ingestion soit en cours
+            assert started.wait(timeout=10.0), "L'ingestion n'a pas démarré"
 
-        # Annuler la tâche
-        task = rag_admin._reindex_tasks.get("1")
-        if task:
-            task.cancel()
+            # Annuler la tâche via le portail, sur la boucle qui la pilote
+            task = rag_admin._reindex_tasks.get("1")
+            assert task is not None
+            ctx_client.portal.call(task.cancel)
 
-        # Attendre que l'ingestion soit terminée
-        ingestion_done.wait(timeout=5.0)
+            # Fenêtre bornée : tant que l'ingestion est bloquée, rien ne doit
+            # se produire — ni nettoyage, ni annonce d'annulation, ni fin.
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                if (
+                    mock_drop.called
+                    or wait_reached.is_set()
+                    or ctx_client.portal.call(lambda: task.done())
+                ):
+                    break
+                time.sleep(0.01)
 
-        # Attendre que la tâche soit terminée
-        _wait_task_done("1", timeout=10.0)
+            assert not wait_reached.is_set(), (
+                "La tâche a annoncé l'attente de l'ingestion avant sa fin"
+            )
+            assert not ctx_client.portal.call(lambda: task.done()), (
+                "La tâche s'est terminée avant la fin de l'ingestion"
+            )
+            mock_drop.assert_not_called()
+        finally:
+            release.set()
+
+        # Après libération : la tâche se termine et l'annonce d'attente n'est
+        # émise qu'ensuite — le handler reste installé jusqu'ici.
+        try:
+            _wait_task_done("1", timeout=10.0)
+            assert wait_reached.is_set(), (
+                "La tâche annulée n'a pas annoncé l'attente de l'ingestion"
+            )
+        finally:
+            root.removeHandler(handler)
 
         # drop_table n'a pas été appelé (la table n'est pas active)
         # ou a été appelé avec la bonne table
