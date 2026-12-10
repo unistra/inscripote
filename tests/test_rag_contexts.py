@@ -24,7 +24,7 @@ from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture
-def corpora(tmp_path, monkeypatch, corpus_paths):
+def corpora(tmp_path, monkeypatch, corpus_paths, reset_rag_state):
     docs = tmp_path / "historical"
     docs.mkdir()
     indexes = tmp_path / "indexes"
@@ -37,10 +37,7 @@ def corpora(tmp_path, monkeypatch, corpus_paths):
     monkeypatch.setattr(rag, "RAG_DOCS_DIR_2", "")
     monkeypatch.setattr(rag, "_profiles", {})
     monkeypatch.setattr(rag_index, "LANCEDB_PATH", str(indexes))
-    monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
-    monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
-    monkeypatch.setattr(rag_admin, "_reindex_locks", {})
-    monkeypatch.setattr(rag_admin, "_corpus_locks", {})
+    reset_rag_state()
     monkeypatch.setattr(main, "RAG_MODE", True)
     monkeypatch.setattr(main, "admin", rag_admin, raising=False)
     app = FastAPI(lifespan=main.lifespan)

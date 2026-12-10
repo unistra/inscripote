@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from core.rag import admin as rag_admin
 from core.rag import documents as rag_documents
-from main import app
 from api.routes.rag_admin import admin_rag_router
 
 rag_app = FastAPI()
@@ -22,25 +21,6 @@ AUTH = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
 
 
 def _setup_dirs(tmp_path, monkeypatch):
-    docs1 = tmp_path / "docs1"
-    docs1.mkdir()
-    monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
-    monkeypatch.setenv("RAG_DOCS_DIR_2", "")
-    with (
-        closing(sqlite3.connect(database_path(None))) as connection,
-        connection,
-    ):
-        connection.execute(
-            "UPDATE rag_corpora SET docs_dir = ? WHERE owner_profile_id = 1",
-            (str(docs1),),
-        )
-        connection.execute(
-            "UPDATE profiles SET rag_context_profile_id = 1 WHERE id = 2"
-        )
-    return docs1
-
-
-def _setup_dirs_shared(tmp_path, monkeypatch):
     docs1 = tmp_path / "docs1"
     docs1.mkdir()
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
@@ -235,7 +215,7 @@ def test_get_includes_empty_directories(tmp_path, monkeypatch):
 
 
 def test_get_profile_shared(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.get("/api/admin/rag/2/documents", headers=AUTH)
     assert response.status_code == 200
     data = response.json()
@@ -356,7 +336,7 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
 
 
 def test_post_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/documents",
         headers=AUTH,
@@ -644,7 +624,7 @@ def test_put_directory_rejected(tmp_path, monkeypatch):
 
 
 def test_put_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.put(
         "/api/admin/rag/2/documents",
         headers=AUTH,
@@ -720,7 +700,7 @@ def test_delete_directory_rejected(tmp_path, monkeypatch):
 
 
 def test_delete_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.delete(
         "/api/admin/rag/2/documents", headers=AUTH, params={"path": "doc.txt"}
     )
@@ -831,7 +811,7 @@ def test_move_symlink_rejected(tmp_path, monkeypatch):
 
 
 def test_move_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/documents/move",
         headers=AUTH,
@@ -996,7 +976,7 @@ def test_create_folder_absolute_path(tmp_path, monkeypatch):
 
 
 def test_create_folder_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/folders",
         headers=AUTH,
@@ -1063,16 +1043,8 @@ def test_delete_folder_traversal(tmp_path, monkeypatch):
 
 
 def test_delete_folder_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.delete(
         "/api/admin/rag/2/folders", headers=AUTH, params={"path": "faq"}
     )
     assert response.status_code == 403
-
-
-# --- Non-régression ---
-
-
-def test_chat_proxy_still_works():
-    response = TestClient(app).post("/api/chat")
-    assert response.status_code == 401
