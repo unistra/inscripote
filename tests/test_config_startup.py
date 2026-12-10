@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import runpy
@@ -73,6 +74,11 @@ def test_startup_seeds_sqlite_after_dotenv_before_rag(
 
     monkeypatch.setattr(dotenv, "load_dotenv", load_dotenv)
     monkeypatch.setattr(config_store, "initialize_database", initialize_database)
+    if rag_enabled:
+        # Pré-importe la chaîne réelle (api.routes.rag_admin → core.rag.*)
+        # avant les stubs, pour que le runpy ci-dessous ne dépende pas de
+        # l'ordre de collecte des fichiers de tests.
+        importlib.import_module("api.routes.rag_admin")
     # La ré-exécution de main importe les sous-modules core.rag.* : stubber
     # les attributs du paquet (les from-imports les consultent en premier)
     # ET les entrées sys.modules (imports directs du sous-module), pour que
