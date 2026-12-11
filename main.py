@@ -38,6 +38,12 @@ if missing_settings:
     raise RuntimeError(
         "Missing required environment variables: " + ", ".join(missing_settings)
     )
+try:
+    CHATBOT_MAX_CONVERSATION_LENGTH = int(
+        os.getenv("CHATBOT_MAX_CONVERSATION_LENGTH", "50")
+    )
+except ValueError:
+    raise RuntimeError("CHATBOT_MAX_CONVERSATION_LENGTH must be an integer.") from None
 config_store.initialize_database(validate_startup=True)
 
 from api.routes.logs_admin import logs_admin_router  # noqa: E402
@@ -65,7 +71,6 @@ CHATBOT_PROXY_URL = os.getenv("CHATBOT_PROXY_URL", "http://127.0.0.1:8000/api/ch
 CHATBOT_OPEN_BY_DEFAULT = (
     os.getenv("CHATBOT_OPEN_BY_DEFAULT", "false").lower() == "true"
 )
-CHATBOT_MAX_CONVERSATION_LENGTH = os.getenv("CHATBOT_MAX_CONVERSATION_LENGTH", "50")
 CHATBOT_WELCOME_MESSAGE = os.getenv(
     "CHATBOT_WELCOME_MESSAGE", "Bonjour, comment puis-je vous aider ?"
 )
@@ -177,7 +182,7 @@ def _template_context(welcome_message: str = CHATBOT_WELCOME_MESSAGE) -> dict:
     return {
         "CHATBOT_PROXY_URL": CHATBOT_PROXY_URL,
         "CHATBOT_OPEN_BY_DEFAULT": str(CHATBOT_OPEN_BY_DEFAULT).lower(),
-        "CHATBOT_MAX_CONVERSATION_LENGTH": int(CHATBOT_MAX_CONVERSATION_LENGTH),
+        "CHATBOT_MAX_CONVERSATION_LENGTH": CHATBOT_MAX_CONVERSATION_LENGTH,
         "CHATBOT_WELCOME_MESSAGE": welcome_message,
         "CHATBOT_ACCESS_KEY": CHATBOT_ACCESS_KEY,
         "BOT_NAME": BOT_NAME,

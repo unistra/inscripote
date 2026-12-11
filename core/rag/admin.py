@@ -128,12 +128,19 @@ def _write_status(profil: str, status: dict) -> None:
     }
     p = _status_file_path(profil)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(status, f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(str(tmp), str(p))
+    tmp = p.parent / f".{p.name}.{uuid.uuid4()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(status, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(str(tmp), str(p))
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def record_index_success(profil: str, table_name: str, fingerprint: str | None) -> None:

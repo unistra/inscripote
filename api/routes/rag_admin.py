@@ -200,6 +200,12 @@ def admin_create_folder(
 def admin_delete_folder(
     profil: str, path: str = Query(...), scope: Literal["used", "own"] = "used"
 ):
+    """Delete a folder and all of its contents.
+
+    404 when the folder does not exist, 400 when ``path`` is not a folder,
+    403 when the profile shares another corpus, 409 while the corpus is
+    locked.
+    """
     d1, d2 = _rag_dirs()
     _handle_rag_admin_errors(
         documents.delete_folder, profil, d1, d2, path, own=scope == "own"

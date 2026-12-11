@@ -287,6 +287,14 @@ def create_folder(
 def delete_folder(
     profil: str, rag_docs_dir: str, rag_docs_dir_2: str, path: str, *, own: bool = False
 ) -> None:
+    """Delete ``path`` together with everything it contains.
+
+    Removal is recursive (``shutil.rmtree``). Symlinks inside the deleted
+    folder are unlinked, never followed, so their external targets survive.
+    Raises ``NotFoundError`` when the folder does not exist,
+    ``ValidationError`` when ``path`` is not a folder, and ``ConflictError``
+    while the corpus is locked by a copy or reindexation.
+    """
     _validate_folder_path(path)
     docs_dir, shared = resolve_profile(profil, rag_docs_dir, rag_docs_dir_2, own=own)
     if shared:

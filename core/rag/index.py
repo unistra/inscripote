@@ -190,7 +190,7 @@ def _write_index_json(
     deletions have their own atomic writer.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".json.tmp")
+    temporary = path.parent / f".{path.name}.{uuid.uuid4()}.tmp"
     try:
         with temporary.open("w", encoding="utf-8") as stream:
             json.dump(value, stream)
