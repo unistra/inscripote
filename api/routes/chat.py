@@ -50,6 +50,7 @@ def create_chat_router(service: ChatService) -> APIRouter:
         if not isinstance(messages, list) or any(
             not isinstance(message, dict)
             or not isinstance(message.get("role"), str)
+            or message.get("role") == "system"
             or not isinstance(message.get("content"), (str, list))
             for message in messages
         ):
