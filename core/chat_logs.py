@@ -8,7 +8,6 @@ deletions always coordinate on the same directory and the same lock file.
 """
 
 import asyncio
-import csv
 import fcntl
 import io
 import json
@@ -20,6 +19,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+
+from defusedcsv import csv  # drop-in csv: neutralizes Excel formula injection
 
 CSV_STATS_MARKER = "#STATS"
 LOG_LOCK_FILENAME = ".log.lock"

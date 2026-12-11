@@ -179,3 +179,40 @@ def test_log_to_csv_task_error(tmp_path, monkeypatch):
     assert data_row[2] == "Q erreur"
     assert data_row[3] == ""
     assert data_row[12] == "upstream timeout"
+
+
+def test_log_to_csv_neutralizes_formula_cells(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    chat_logs.log_to_csv(
+        _make_log(
+            '=HYPERLINK("http://evil", "Cliquez")',
+            "=cmd|'/C calc'!A0",
+            question_id="=1+1",
+        )
+    )
+    with _today_log_file(tmp_path).open(encoding="utf-8", newline="") as f:
+        rows = list(csv.reader(f))
+    assert rows[0] == chat_logs.RICH_LOG_COLUMNS
+    data_row = rows[1]
+    assert data_row[1] == "'=1+1"
+    assert data_row[2] == '\'=HYPERLINK("http://evil", "Cliquez")'
+    assert data_row[3] == "'=cmd\\|'/C calc'!A0"
+    assert rows[-1][0] == "#STATS"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "Question normale ?",
+        "-42",
+        "1 000 €",
+        "Un - tiret au milieu",
+        "50% des étudiants",
+    ],
+)
+def test_log_to_csv_keeps_safe_cells_untouched(tmp_path, monkeypatch, payload):
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    chat_logs.log_to_csv(_make_log(payload, "Réponse."))
+    with _today_log_file(tmp_path).open(encoding="utf-8", newline="") as f:
+        rows = list(csv.reader(f))
+    assert rows[1][2] == payload
