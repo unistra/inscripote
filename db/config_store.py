@@ -278,6 +278,8 @@ def get_embedding_settings(corpus_id: int | None = None) -> EmbeddingSettings:
             row = connection.execute(
                 "SELECT embedding_model, embedding_dimensions FROM rag_search_settings"
             ).fetchone()
+    if row is None:
+        raise RuntimeError("No embedding model is configured.")
     return EmbeddingSettings(*row)
 
 
@@ -911,7 +913,8 @@ def _insert_profile(
             source.rag_context_profile_id if source else None,
         ),
     )
-    assert cursor.lastrowid is not None
+    if cursor.lastrowid is None:
+        raise RuntimeError("Profile INSERT returned no row identifier.")
     if source is not None:
         _write_profile_reranker(connection, cursor.lastrowid, source.reranker)
     _ensure_corpora(connection)
