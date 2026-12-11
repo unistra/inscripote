@@ -74,6 +74,12 @@ uv run ty check .                                       # Type check
 
 Ces vérifications sont exécutées automatiquement en CI (GitHub Actions, workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) sur chaque pull request et chaque push vers `master` ou `develop` : un job `lint` (ruff + ty) et un job `test` (pytest avec rapport de couverture `coverage.xml` en artifact).
 
+## Clé d'accès du chat : publique par design
+
+Le chatbot est **public par design** : `CHATBOT_ACCESS_KEY`, embarquée dans le HTML des pages, n'est **pas un secret** — c'est un bloqueur basique qui écarte les scripts aveugles, pas un attaquant déterminé. La clé LLM (`API_KEY`), elle, reste côté serveur.
+
+Le contrôle du trafic abusif (coût, quota LLM) se fait **en amont** : proxy inverse ou gateway LLM. L'application borne les payloads (nombre de messages, longueur du contenu) et rejette les messages `system` clients.
+
 ## API admin
 
 Les routes `/api/admin/*` sont protégées par `Authorization: Bearer <ADMIN_API_TOKEN>`. Voir [AGENTS.md](AGENTS.md) pour la documentation détaillée des endpoints (configuration, profils, corpus, réindexation).
