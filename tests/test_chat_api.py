@@ -16,6 +16,7 @@ from core.profiles import resolve_chat_profile
 os.environ["RAG_MODE"] = "false"  # hermetique: pas de preload RAG au import de main
 import main  # noqa: E402
 from core import chat_logs  # noqa: E402
+from api.routes.chat import MAX_CONTENT_CHARS, MAX_MESSAGES  # noqa: E402
 from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 from main import app
@@ -726,6 +727,31 @@ def test_chat_proxy_rejects_client_system_message():
                     {"role": "user", "content": "Bonjour"},
                 ],
             },
+        )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid messages structure."}
+    upstream.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        pytest.param(
+            [{"role": "user", "content": "x" * (MAX_CONTENT_CHARS + 1)}],
+            id="oversized-content",
+        ),
+        pytest.param(
+            [{"role": "user", "content": "Hi"}] * (MAX_MESSAGES + 1),
+            id="too-many-messages",
+        ),
+    ],
+)
+def test_chat_proxy_rejects_oversized_messages(messages):
+    with patch("core.chat.httpx.AsyncClient") as upstream:
+        response = client.post(
+            "/api/chat",
+            headers={"Authorization": f"Bearer {os.getenv('CHATBOT_ACCESS_KEY')}"},
+            json={"messages": messages},
         )
     assert response.status_code == 422
     assert response.json() == {"detail": "Invalid messages structure."}

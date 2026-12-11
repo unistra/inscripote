@@ -22,6 +22,10 @@ from core.chat import ChatService, ChatServiceError, close_upstream, upstream_er
 from core.chat_logs import ChatLog, log_chat_exchange, now_iso
 from api.common import storage_errors
 
+# Abuse guards for the public endpoint: generous versus legitimate traffic.
+MAX_MESSAGES = 100
+MAX_CONTENT_CHARS = 16_000
+
 
 def create_chat_router(service: ChatService) -> APIRouter:
     """Build the ``/api/chat`` router bound to one application instance."""
@@ -47,12 +51,17 @@ def create_chat_router(service: ChatService) -> APIRouter:
         if not isinstance(data, dict):
             raise HTTPException(422, "Request body must be an object.")
         messages = data.get("messages", [])
-        if not isinstance(messages, list) or any(
-            not isinstance(message, dict)
-            or not isinstance(message.get("role"), str)
-            or message.get("role") == "system"
-            or not isinstance(message.get("content"), (str, list))
-            for message in messages
+        if (
+            not isinstance(messages, list)
+            or len(messages) > MAX_MESSAGES
+            or any(
+                not isinstance(message, dict)
+                or not isinstance(message.get("role"), str)
+                or message.get("role") == "system"
+                or not isinstance(message.get("content"), (str, list))
+                or len(message["content"]) > MAX_CONTENT_CHARS
+                for message in messages
+            )
         ):
             raise HTTPException(422, "Invalid messages structure.")
         if "stream" in data and not isinstance(data["stream"], bool):
