@@ -184,10 +184,10 @@ def _read_pointer() -> dict:
 def _write_index_json(
     path: Path, value: dict | list[str | int] | EmbeddingSettings
 ) -> None:
-    """Publish a RAG state file through the shared atomic JSON writer.
+    """Typed entry point to the shared atomic writer for embedding metadata.
 
-    Used for the pointer file and embedding metadata. A crash leaves either
-    the previous content or the new one, never a torn file.
+    Keeps the allowed value union in one place; tests seed embedding
+    metadata through it as well.
     """
     write_json_atomic(path, value)
 

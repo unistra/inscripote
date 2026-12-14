@@ -52,3 +52,29 @@ def test_cleanup_failure_does_not_mask_the_original_error(store_dir, monkeypatch
     monkeypatch.setattr(Path, "unlink", failing_unlink)
     with pytest.raises(TypeError):
         json_store.write_json_atomic(target, object())
+
+
+def test_rename_is_fsynced_in_the_parent_directory(store_dir, monkeypatch):
+    target = store_dir / "state.json"
+    fsynced = []
+    monkeypatch.setattr(json_store.os, "fsync", lambda fd: fsynced.append(fd))
+    json_store.write_json_atomic(target, {"version": 1})
+    # One fsync for the temporary file, one for the parent directory.
+    assert len(fsynced) == 2
+    assert json.loads(target.read_text(encoding="utf-8")) == {"version": 1}
+
+
+def test_directory_fsync_failure_does_not_fail_the_write(store_dir, monkeypatch):
+    target = store_dir / "state.json"
+    calls = []
+
+    def flaky_fsync(fd):
+        calls.append(fd)
+        if len(calls) == 2:
+            # The rename already happened; reject the directory fsync.
+            raise OSError("fsync not supported")
+
+    monkeypatch.setattr(json_store.os, "fsync", flaky_fsync)
+    json_store.write_json_atomic(target, {"version": 1})
+    assert json.loads(target.read_text(encoding="utf-8")) == {"version": 1}
+    assert [path.name for path in store_dir.iterdir()] == ["state.json"]

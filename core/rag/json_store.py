@@ -3,12 +3,14 @@
 Every persisted RAG state file (pointer, pending deletions, reindex status,
 embedding metadata) is published the same way: write a uniquely named
 temporary file in the target directory, fsync it, then rename it over the
-target. A crash therefore leaves either the previous content or the new one,
-never a torn file.
+target and fsync the parent directory so the rename itself is persisted. A
+crash therefore leaves either the previous content or the new one, never a
+torn file.
 
 Error semantics: on any failure the temporary file is removed, but a
 cleanup failure never masks the original error — the caller always sees
-the exception that broke the write.
+the exception that broke the write. The directory fsync is best-effort: a
+filesystem that rejects it never fails an already-published write.
 """
 
 import json
@@ -17,8 +19,31 @@ import uuid
 from pathlib import Path
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Persist a directory entry with a best-effort ``fsync``.
+
+    Some filesystems reject ``fsync`` on a directory descriptor; the rename
+    has already succeeded at that point, so such a failure must not fail
+    the write.
+    """
+    try:
+        descriptor = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
 def write_json_atomic(path: Path, value: object) -> None:
     """Write ``value`` as JSON to ``path`` by atomic replacement.
+
+    The content is fsynced before the rename and the parent directory is
+    fsynced afterwards (best-effort), so a crash leaves either the previous
+    content or the new one, and the replacement survives a power loss.
 
     Args:
         path: Target file; its parent directory is created when missing.
@@ -37,6 +62,7 @@ def write_json_atomic(path: Path, value: object) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
+        _fsync_directory(path.parent)
     except BaseException:
         try:
             temporary.unlink()
