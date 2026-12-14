@@ -1,3 +1,4 @@
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -1048,3 +1049,25 @@ def test_delete_folder_shared_profile(tmp_path, monkeypatch):
         "/api/admin/rag/2/folders", headers=AUTH, params={"path": "faq"}
     )
     assert response.status_code == 403
+
+
+# --- ERROR MAPPING ---
+
+
+def test_context_unavailable_maps_to_503_without_error_log(monkeypatch, caplog):
+    """Pin the mapping order in ``_rag_admin_errors``.
+
+    ``ContextUnavailableError`` is a ``RuntimeError`` subclass: it must be
+    caught by the admin mapping (503, fixed message) before
+    ``storage_errors()`` sees it and turns it into a logged 500.
+    """
+
+    def unavailable(*args, **kwargs):
+        raise rag_admin.ContextUnavailableError("Profile has no RAG context.")
+
+    monkeypatch.setattr(rag_admin, "get_reindex_status", unavailable)
+    caplog.set_level(logging.ERROR)
+    response = client.get("/api/admin/rag/1/reindex/status", headers=AUTH)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "RAG context unavailable."
+    assert caplog.records == []
