@@ -8,7 +8,7 @@ FastAPI backend proxy for the **Inscripote** chatbot (Université de Strasbourg)
 - Install deps: `uv sync` (creates `.venv`, installs the `dev` group too)
 - Copy `.env.example` → `.env` and fill in values. **Required:** `API_KEY`, `API_URL`, `MODEL`, `CHATBOT_ACCESS_KEY`, `ADMIN_API_TOKEN`. When `RAG_MODE=true`: `API_BASE` and `RAG_EMBEDDING_MODEL` too.
 - Dev server: `uv run uvicorn main:app --reload` (default `http://127.0.0.1:8000`)
-- Admin UI (Streamlit): `uv run streamlit run streamlit_app.py` (port 8501, requires FastAPI running)
+- Admin UI (Streamlit): `uv run streamlit run streamlit_asgi.py` (port 8501, requires FastAPI running). `streamlit_asgi.py` is a thin ASGI wrapper (`st.App` + the `api/security_headers.py` middleware) that serves `streamlit_app.py` with the anti-framing headers; Streamlit itself sends none.
 
 ## Commands
 - Tests: `uv run pytest` (discovery restricted to `tests/` via `pytest.ini`)
