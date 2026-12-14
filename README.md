@@ -80,6 +80,10 @@ Le chatbot est **public par design** : `CHATBOT_ACCESS_KEY`, embarquée dans le 
 
 Le contrôle du trafic abusif (coût, quota LLM) se fait **en amont** : proxy inverse ou gateway LLM. L'application borne les payloads (nombre de messages, longueur du contenu) et rejette les messages `system` clients.
 
+## Protection anti-framing (clickjacking)
+
+Toutes les réponses HTTP de l'application portent `Content-Security-Policy: frame-ancestors 'none'` et `X-Frame-Options: DENY` (middleware `api/security_headers.py`) : aucune page ne peut être intégrée dans une iframe tierce. Si un encadrement légitime devient nécessaire, remplacer `'none'` par une liste d'origines explicites — `'self'` ne couvre pas les sous-domaines.
+
 ## API admin
 
 Les routes `/api/admin/*` sont protégées par `Authorization: Bearer <ADMIN_API_TOKEN>`. Voir [AGENTS.md](AGENTS.md) pour la documentation détaillée des endpoints (configuration, profils, corpus, réindexation).
