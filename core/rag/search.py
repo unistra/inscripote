@@ -77,7 +77,7 @@ def _settings(model_type: str) -> tuple[str, dict[str, str]]:
 def _chat_base_url() -> str:
     """Dérive la base du client OpenAI de ``API_URL``.
 
-    Lève le suffixe ``/chat/completions`` quand ``API_URL`` pointe
+    Retire le suffixe ``/chat/completions`` quand ``API_URL`` pointe
     directement sur la route de chat, sinon utilise l'URL telle quelle.
     """
     url = (API_URL or "").rstrip("/")
