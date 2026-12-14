@@ -12,6 +12,8 @@ check and the temporary-upload marker. The dependency is one way:
 import os
 import shutil
 import uuid
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from core.rag.admin import (
@@ -67,6 +69,30 @@ def _ensure_regular_file(target: Path) -> None:
         raise ValidationError("Target is not a regular file.")
 
 
+@contextmanager
+def _staged_upload(docs_dir: Path, content_iter: Iterable[bytes]) -> Iterator[Path]:
+    """Fill a hidden temporary file under MAX_UPLOAD_SIZE, then hand it over.
+
+    The temporary file is removed when the block exits, whether the caller's
+    publication succeeded or failed (after ``os.replace`` it no longer exists:
+    missing_ok). The size limit is enforced while consuming the chunks, so an
+    oversized upload raises ``SizeExceededError`` before anything is published.
+    """
+    tmp_path = docs_dir / f".upload-{uuid.uuid4()}.tmp"
+    fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    try:
+        size = 0
+        with os.fdopen(fd, "wb") as f:
+            for chunk in content_iter:
+                size += len(chunk)
+                if size > MAX_UPLOAD_SIZE:
+                    raise SizeExceededError(f"Upload exceeds {MAX_UPLOAD_SIZE_MB} MB.")
+                f.write(chunk)
+        yield tmp_path
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def list_documents(
     profil: str, rag_docs_dir: str, rag_docs_dir_2: str, *, own: bool = False
 ) -> dict:
@@ -119,27 +145,11 @@ def add_document(
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             raise ConflictError(f"Le document '{filename}' existe déjà.")
-        tmp_name = f".upload-{uuid.uuid4()}.tmp"
-        tmp_path = docs_dir / tmp_name
-        try:
-            fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-            size = 0
-            with os.fdopen(fd, "wb") as f:
-                for chunk in content_iter:
-                    size += len(chunk)
-                    if size > MAX_UPLOAD_SIZE:
-                        raise SizeExceededError(
-                            f"Upload exceeds {MAX_UPLOAD_SIZE_MB} MB."
-                        )
-                    f.write(chunk)
-            os.link(str(tmp_path), str(target))
-        except SizeExceededError:
-            raise
-        except FileExistsError:
-            raise ConflictError(f"Le document '{filename}' existe déjà.")
-        finally:
-            if tmp_path.exists():
-                os.unlink(str(tmp_path))
+        with _staged_upload(docs_dir, content_iter) as tmp_path:
+            try:
+                os.link(str(tmp_path), str(target))
+            except FileExistsError:
+                raise ConflictError(f"Le document '{filename}' existe déjà.")
         return {"name": filename, "size": target.stat().st_size}
     finally:
         corpus_lock.release()
@@ -178,33 +188,17 @@ def replace_document(
         _ensure_within(docs_dir, target)
         target.parent.mkdir(parents=True, exist_ok=True)
 
-        tmp_name = f".upload-{uuid.uuid4()}.tmp"
-        tmp_path = docs_dir / tmp_name
-        try:
-            fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-            size = 0
-            with os.fdopen(fd, "wb") as f:
-                for chunk in content_iter:
-                    size += len(chunk)
-                    if size > MAX_UPLOAD_SIZE:
-                        raise SizeExceededError(
-                            f"Upload exceeds {MAX_UPLOAD_SIZE_MB} MB."
-                        )
-                    f.write(chunk)
+        with _staged_upload(docs_dir, content_iter) as tmp_path:
             if new_filename == filename:
                 os.replace(str(tmp_path), str(target))
             else:
                 if target.exists():
                     raise ConflictError(f"Le document '{new_filename}' existe déjà.")
-                os.link(str(tmp_path), str(target))
+                try:
+                    os.link(str(tmp_path), str(target))
+                except FileExistsError:
+                    raise ConflictError(f"Le document '{new_filename}' existe déjà.")
                 os.unlink(str(source))
-        except SizeExceededError:
-            raise
-        except FileExistsError:
-            raise ConflictError(f"Le document '{new_filename}' existe déjà.")
-        finally:
-            if tmp_path.exists():
-                os.unlink(str(tmp_path))
         return {"name": new_filename, "size": target.stat().st_size}
     finally:
         corpus_lock.release()
