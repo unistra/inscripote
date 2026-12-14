@@ -38,6 +38,27 @@ def _raise_for_error(response: httpx.Response) -> None:
         raise ApiError(response.status_code, str(detail))
 
 
+def _request(
+    method: str,
+    path: str,
+    *,
+    params: dict | None = None,
+    json: dict | None = None,
+    files: dict | None = None,
+) -> httpx.Response:
+    """Send an admin-authenticated request and raise ``ApiError`` on failure.
+
+    Client and headers are resolved through the module-level helpers at call
+    time, so callers (and tests) can substitute them. Returns the raw
+    response: callers pick ``.json()``, ``.text`` or ``.content``.
+    """
+    response = _get_client().request(
+        method, path, headers=_headers(), params=params, json=json, files=files
+    )
+    _raise_for_error(response)
+    return response
+
+
 def verify_token(token: str) -> bool:
     client = _get_client()
     response = client.get(
@@ -48,8 +69,7 @@ def verify_token(token: str) -> bool:
 
 
 def get_backend_capabilities() -> tuple[bool, bool]:
-    response = _get_client().get("/api/admin/verify", headers=_headers())
-    _raise_for_error(response)
+    response = _request("GET", "/api/admin/verify")
     try:
         state = response.json()
         mode = state["rag_mode"]
@@ -62,10 +82,7 @@ def get_backend_capabilities() -> tuple[bool, bool]:
 
 
 def list_logs() -> dict:
-    client = _get_client()
-    response = client.get("/api/admin/logs", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/logs").json()
 
 
 def download_log(date: str, format: str = "historical") -> bytes:
@@ -96,221 +113,151 @@ def build_log_download(
 
 
 def delete_logs(dates: list[str]) -> dict:
-    client = _get_client()
-    response = client.request(
-        "DELETE", "/api/admin/logs", headers=_headers(), json={"dates": dates}
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request("DELETE", "/api/admin/logs", json={"dates": dates}).json()
 
 
 def list_documents(profil: str, *, scope: str = "used") -> dict:
-    client = _get_client()
-    response = client.get(
-        f"/api/admin/rag/{profil}/documents",
-        headers=_headers(),
-        params={"scope": scope},
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "GET", f"/api/admin/rag/{profil}/documents", params={"scope": scope}
+    ).json()
 
 
 def add_document(
     profil: str, filename: str, content: bytes, *, scope: str = "used"
 ) -> dict:
-    client = _get_client()
-    response = client.post(
+    return _request(
+        "POST",
         f"/api/admin/rag/{profil}/documents",
-        headers=_headers(),
         params={"scope": scope},
         files={"file": (filename, content)},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def replace_document(
     profil: str, path: str, new_path: str, content: bytes, *, scope: str = "used"
 ) -> dict:
-    client = _get_client()
-    response = client.put(
+    return _request(
+        "PUT",
         f"/api/admin/rag/{profil}/documents",
-        headers=_headers(),
         params={"scope": scope, "path": path, "new_path": new_path},
         files={"file": (new_path, content)},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def delete_document(profil: str, path: str, *, scope: str = "used") -> dict:
-    client = _get_client()
-    response = client.delete(
+    return _request(
+        "DELETE",
         f"/api/admin/rag/{profil}/documents",
-        headers=_headers(),
         params={"scope": scope, "path": path},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def move_document(
     profil: str, from_path: str, to_path: str, *, scope: str = "used"
 ) -> dict:
-    client = _get_client()
-    response = client.post(
+    return _request(
+        "POST",
         f"/api/admin/rag/{profil}/documents/move",
-        headers=_headers(),
         params={"scope": scope},
         json={"from": from_path, "to": to_path},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def create_folder(profil: str, path: str, *, scope: str = "used") -> dict:
-    client = _get_client()
-    response = client.post(
+    return _request(
+        "POST",
         f"/api/admin/rag/{profil}/folders",
-        headers=_headers(),
         params={"scope": scope},
         json={"path": path},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def delete_folder(profil: str, path: str, *, scope: str = "used") -> dict:
-    client = _get_client()
-    response = client.delete(
+    return _request(
+        "DELETE",
         f"/api/admin/rag/{profil}/folders",
-        headers=_headers(),
         params={"scope": scope, "path": path},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def trigger_reindex(
     profil: str, *, scope: str = "used", embedding_model: str | None = None
 ) -> dict:
-    client = _get_client()
-    response = client.post(
+    return _request(
+        "POST",
         f"/api/admin/rag/{profil}/reindex",
-        headers=_headers(),
         params={"scope": scope},
         json={"model": embedding_model} if embedding_model is not None else None,
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def get_reindex_status(profil: str, *, scope: str = "used") -> dict:
-    client = _get_client()
-    response = client.get(
-        f"/api/admin/rag/{profil}/reindex/status",
-        headers=_headers(),
-        params={"scope": scope},
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "GET", f"/api/admin/rag/{profil}/reindex/status", params={"scope": scope}
+    ).json()
 
 
 def get_reranker_configuration(profile_id: int) -> dict:
-    response = _get_client().get(
-        f"/api/admin/profiles/{profile_id}/reranker", headers=_headers()
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", f"/api/admin/profiles/{profile_id}/reranker").json()
 
 
 def save_reranker_configuration(profile_id: int, settings: dict) -> dict:
-    response = _get_client().patch(
-        f"/api/admin/profiles/{profile_id}/reranker", headers=_headers(), json=settings
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "PATCH", f"/api/admin/profiles/{profile_id}/reranker", json=settings
+    ).json()
 
 
 def get_config() -> dict[str, str]:
-    client = _get_client()
-    response = client.get("/api/admin/config", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/config").json()
 
 
 def list_rag_models(mode: str) -> list[str]:
-    response = _get_client().get(
-        "/api/admin/config/rag-models", headers=_headers(), params={"mode": mode}
-    )
-    _raise_for_error(response)
-    return response.json()["models"]
+    return _request(
+        "GET", "/api/admin/config/rag-models", params={"mode": mode}
+    ).json()["models"]
 
 
 def list_chat_models() -> list[str]:
-    response = _get_client().get("/api/admin/config/models", headers=_headers())
-    _raise_for_error(response)
-    return response.json()["models"]
+    return _request("GET", "/api/admin/config/models").json()["models"]
 
 
 def update_config(changes: dict[str, str]) -> dict[str, str]:
     if not changes:
         raise ApiError(422, "Aucune modification à enregistrer.")
-    client = _get_client()
-    response = client.patch("/api/admin/config", headers=_headers(), json=changes)
-    _raise_for_error(response)
-    return response.json()
+    return _request("PATCH", "/api/admin/config", json=changes).json()
 
 
 def list_profiles() -> dict:
-    response = _get_client().get("/api/admin/profiles", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/profiles").json()
 
 
 def list_profile_slots() -> dict:
     """Read all saved profiles and their persistent display positions."""
-    response = _get_client().get("/api/admin/profiles/slots", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/profiles/slots").json()
 
 
 def assign_profile_slot(position: int, changes: dict) -> dict:
     """Submit a single atomic slot operation, including its expected occupant."""
-    response = _get_client().put(
-        f"/api/admin/profiles/slots/{position}", headers=_headers(), json=changes
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request("PUT", f"/api/admin/profiles/slots/{position}", json=changes).json()
 
 
 def create_profile(label: str, source_profile_id: int | None = None) -> dict:
     body: dict = {"label": label}
     if source_profile_id is not None:
         body["source_profile_id"] = source_profile_id
-    response = _get_client().post("/api/admin/profiles", headers=_headers(), json=body)
-    _raise_for_error(response)
-    return response.json()
+    return _request("POST", "/api/admin/profiles", json=body).json()
 
 
 def update_profile(profile_id: int, changes: dict) -> dict:
     if not changes:
         raise ApiError(422, "Aucune modification à enregistrer.")
-    response = _get_client().patch(
-        f"/api/admin/profiles/{profile_id}", headers=_headers(), json=changes
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request("PATCH", f"/api/admin/profiles/{profile_id}", json=changes).json()
 
 
 def set_active_profiles(profile_ids: list[int]) -> dict:
-    response = _get_client().put(
-        "/api/admin/profiles/active",
-        headers=_headers(),
-        json={"profile_ids": profile_ids},
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "PUT", "/api/admin/profiles/active", json={"profile_ids": profile_ids}
+    ).json()
 
 
 def send_chat(
@@ -368,67 +315,44 @@ def _send_chat(
 
 
 def list_corpora() -> dict:
-    response = _get_client().get("/api/admin/rag/corpora", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/rag/corpora").json()
 
 
 def get_corpus_info(profil: str, *, scope: str = "used") -> dict:
-    response = _get_client().get(
-        f"/api/admin/rag/{profil}/corpus", headers=_headers(), params={"scope": scope}
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "GET", f"/api/admin/rag/{profil}/corpus", params={"scope": scope}
+    ).json()
 
 
 def rename_corpus(profil: str, display_name: str) -> dict:
-    response = _get_client().patch(
-        f"/api/admin/rag/{profil}/corpus",
-        headers=_headers(),
-        json={"display_name": display_name},
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "PATCH", f"/api/admin/rag/{profil}/corpus", json={"display_name": display_name}
+    ).json()
 
 
 def initialize_corpus(profil: str) -> dict:
-    response = _get_client().post(f"/api/admin/rag/{profil}/corpus", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("POST", f"/api/admin/rag/{profil}/corpus").json()
 
 
 def copy_corpus(profil: str, source_owner_id: int, display_name: str) -> dict:
-    response = _get_client().post(
+    return _request(
+        "POST",
         f"/api/admin/rag/{profil}/corpus/copy",
-        headers=_headers(),
         json={"source_owner_id": source_owner_id, "display_name": display_name},
-    )
-    _raise_for_error(response)
-    return response.json()
+    ).json()
 
 
 def get_public_page() -> dict:
-    response = _get_client().get("/api/admin/public-page", headers=_headers())
-    _raise_for_error(response)
-    return response.json()
+    return _request("GET", "/api/admin/public-page").json()
 
 
 def preview_public_page(page: dict, *, section: str = "header") -> str:
-    response = _get_client().post(
-        "/api/admin/public-page/preview",
-        headers=_headers(),
-        params={"section": section},
-        json=page,
-    )
-    _raise_for_error(response)
-    return response.text
+    return _request(
+        "POST", "/api/admin/public-page/preview", params={"section": section}, json=page
+    ).text
 
 
 def publish_public_page(page: dict, revision: int) -> dict:
-    response = _get_client().put(
-        "/api/admin/public-page",
-        headers=_headers(),
-        json={"page": page, "revision": revision},
-    )
-    _raise_for_error(response)
-    return response.json()
+    return _request(
+        "PUT", "/api/admin/public-page", json={"page": page, "revision": revision}
+    ).json()

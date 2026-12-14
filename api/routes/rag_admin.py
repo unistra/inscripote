@@ -4,8 +4,8 @@ Document and folder operations live in ``core.rag.documents``; every error
 they can raise is defined in ``core.rag.admin``, which also owns the corpus
 lock and the reindexation/copy lifecycle. Every route requires the admin
 bearer token (``require_admin``). Business errors raised by ``core.rag.admin``
-are mapped to HTTP status codes by ``_handle_rag_admin_errors`` (and its
-async twin): ValidationError → 400, NotFoundError → 404, ConflictError → 409,
+are mapped to HTTP status codes by the ``_rag_admin_errors`` context manager:
+ValidationError → 400, NotFoundError → 404, ConflictError → 409,
 SharedProfileError → 403, SizeExceededError → 413, ContextUnavailableError →
 503; storage errors go through ``api.common.storage_errors`` (422/503/500).
 
@@ -23,7 +23,8 @@ build and answers 202 with the temporary table name; GET
 SUCCESS or FAILED) together with the corpus index state.
 """
 
-from typing import Literal
+from contextlib import contextmanager
+from typing import Iterator, Literal
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
 
@@ -50,29 +51,33 @@ def _rag_dirs() -> tuple[str, str]:
     return os.getenv("RAG_DOCS_DIR", "./documents"), os.getenv("RAG_DOCS_DIR_2", "")
 
 
-def _handle_rag_admin_errors(func, *args, **kwargs):
-    """Map core.rag.admin errors to HTTP responses around a blocking call.
+@contextmanager
+def _rag_admin_errors() -> Iterator[None]:
+    """Map ``core.rag.admin`` business errors to HTTP responses around a call.
 
-    ``_handle_rag_admin_errors_async`` is the awaitable twin with the same
-    mapping; both wrap the call in ``storage_errors()``.
+    Usable around both synchronous and awaited calls; the enclosed block runs
+    inside ``storage_errors()``. The mapping order matters: the admin errors
+    are caught before ``storage_errors()`` sees them, so
+    ``ContextUnavailableError`` (a ``RuntimeError`` subclass) becomes a 503
+    with a fixed message instead of a logged 500.
     """
     with storage_errors():
         try:
-            return func(*args, **kwargs)
-        except admin.ValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        except admin.NotFoundError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        except admin.ConflictError as e:
-            raise HTTPException(status_code=409, detail=str(e))
-        except admin.SharedProfileError as e:
-            raise HTTPException(status_code=403, detail=str(e))
-        except admin.SizeExceededError as e:
-            raise HTTPException(status_code=413, detail=str(e))
-        except admin.ContextUnavailableError as e:
+            yield
+        except admin.ValidationError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except admin.NotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except admin.ConflictError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except admin.SharedProfileError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except admin.SizeExceededError as error:
+            raise HTTPException(status_code=413, detail=str(error)) from error
+        except admin.ContextUnavailableError as error:
             raise HTTPException(
                 status_code=503, detail="RAG context unavailable."
-            ) from e
+            ) from error
 
 
 def _iter_upload_chunks(upload: UploadFile):
@@ -86,9 +91,8 @@ def _iter_upload_chunks(upload: UploadFile):
 @admin_rag_router.get("/{profil}/documents")
 def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used"):
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        documents.list_documents, profil, d1, d2, own=scope == "own"
-    )
+    with _rag_admin_errors():
+        return documents.list_documents(profil, d1, d2, own=scope == "own")
 
 
 @admin_rag_router.post("/{profil}/documents", status_code=201)
@@ -96,15 +100,15 @@ def admin_add_document(
     profil: str, file: UploadFile = File(...), scope: Literal["used", "own"] = "used"
 ):
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        documents.add_document,
-        profil,
-        d1,
-        d2,
-        file.filename or "",
-        _iter_upload_chunks(file),
-        own=scope == "own",
-    )
+    with _rag_admin_errors():
+        return documents.add_document(
+            profil,
+            d1,
+            d2,
+            file.filename or "",
+            _iter_upload_chunks(file),
+            own=scope == "own",
+        )
 
 
 @admin_rag_router.put("/{profil}/documents")
@@ -124,16 +128,16 @@ def admin_replace_document(
         new_filename = f"{parent}/{base}" if parent else base
     else:
         new_filename = path
-    return _handle_rag_admin_errors(
-        documents.replace_document,
-        profil,
-        d1,
-        d2,
-        path,
-        new_filename,
-        _iter_upload_chunks(file),
-        own=scope == "own",
-    )
+    with _rag_admin_errors():
+        return documents.replace_document(
+            profil,
+            d1,
+            d2,
+            path,
+            new_filename,
+            _iter_upload_chunks(file),
+            own=scope == "own",
+        )
 
 
 @admin_rag_router.delete("/{profil}/documents")
@@ -141,9 +145,8 @@ def admin_delete_document(
     profil: str, path: str = Query(...), scope: Literal["used", "own"] = "used"
 ):
     d1, d2 = _rag_dirs()
-    _handle_rag_admin_errors(
-        documents.delete_document, profil, d1, d2, path, own=scope == "own"
-    )
+    with _rag_admin_errors():
+        documents.delete_document(profil, d1, d2, path, own=scope == "own")
     return {"deleted": path}
 
 
@@ -173,15 +176,15 @@ def admin_move_document(
     scope: Literal["used", "own"] = "used",
 ):
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        documents.move_document,
-        profil,
-        d1,
-        d2,
-        payload.from_,
-        payload.to,
-        own=scope == "own",
-    )
+    with _rag_admin_errors():
+        return documents.move_document(
+            profil,
+            d1,
+            d2,
+            payload.from_,
+            payload.to,
+            own=scope == "own",
+        )
 
 
 @admin_rag_router.post("/{profil}/folders", status_code=201)
@@ -191,9 +194,8 @@ def admin_create_folder(
     scope: Literal["used", "own"] = "used",
 ):
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        documents.create_folder, profil, d1, d2, payload.path, own=scope == "own"
-    )
+    with _rag_admin_errors():
+        return documents.create_folder(profil, d1, d2, payload.path, own=scope == "own")
 
 
 @admin_rag_router.delete("/{profil}/folders")
@@ -207,9 +209,8 @@ def admin_delete_folder(
     locked.
     """
     d1, d2 = _rag_dirs()
-    _handle_rag_admin_errors(
-        documents.delete_folder, profil, d1, d2, path, own=scope == "own"
-    )
+    with _rag_admin_errors():
+        documents.delete_folder(profil, d1, d2, path, own=scope == "own")
     return {"deleted": path}
 
 
@@ -228,9 +229,10 @@ async def admin_trigger_reindex(
     """
     d1, d2 = _rag_dirs()
     options = {"embedding_model": body.model} if body else {}
-    return await _handle_rag_admin_errors_async(
-        admin.trigger_reindex, profil, d1, d2, own=scope == "own", **options
-    )
+    with _rag_admin_errors():
+        return await admin.trigger_reindex(
+            profil, d1, d2, own=scope == "own", **options
+        )
 
 
 @admin_rag_router.get("/{profil}/reindex/status")
@@ -241,58 +243,38 @@ def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used"):
     the ``shared`` flag; reads on a shared corpus succeed.
     """
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        admin.get_reindex_status, profil, d1, d2, own=scope == "own"
-    )
-
-
-async def _handle_rag_admin_errors_async(func, *args, **kwargs):
-    """Awaitable twin of ``_handle_rag_admin_errors`` with the same mapping."""
-    with storage_errors():
-        try:
-            return await func(*args, **kwargs)
-        except admin.ValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        except admin.NotFoundError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        except admin.ConflictError as e:
-            raise HTTPException(status_code=409, detail=str(e))
-        except admin.SharedProfileError as e:
-            raise HTTPException(status_code=403, detail=str(e))
-        except admin.SizeExceededError as e:
-            raise HTTPException(status_code=413, detail=str(e))
-        except admin.ContextUnavailableError as e:
-            raise HTTPException(
-                status_code=503, detail="RAG context unavailable."
-            ) from e
+    with _rag_admin_errors():
+        return admin.get_reindex_status(profil, d1, d2, own=scope == "own")
 
 
 @admin_rag_router.get("/corpora")
 def admin_list_corpora():
     """List every permanent corpus (name and owner only, no deployment paths)."""
-    return _handle_rag_admin_errors(admin.list_corpora)
+    with _rag_admin_errors():
+        return admin.list_corpora()
 
 
 @admin_rag_router.get("/{profil}/corpus")
 def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
     """Describe the corpus in effect: directory state, index state, shared flag."""
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(
-        admin.corpus_info, profil, d1, d2, own=scope == "own"
-    )
+    with _rag_admin_errors():
+        return admin.corpus_info(profil, d1, d2, own=scope == "own")
 
 
 @admin_rag_router.patch("/{profil}/corpus")
 def admin_rename_corpus(profil: str, body: RenameCorpusRequest):
     """Rename the permanent corpus display name; 404 when the owner is unknown."""
-    return _handle_rag_admin_errors(admin.rename_corpus, profil, body.display_name)
+    with _rag_admin_errors():
+        return admin.rename_corpus(profil, body.display_name)
 
 
 @admin_rag_router.post("/{profil}/corpus", status_code=201)
 def admin_initialize_corpus(profil: str):
     """Create the profile's own corpus directory; 409 when the corpus is locked."""
     d1, d2 = _rag_dirs()
-    return _handle_rag_admin_errors(admin.initialize_corpus, profil, d1, d2)
+    with _rag_admin_errors():
+        return admin.initialize_corpus(profil, d1, d2)
 
 
 @admin_rag_router.post("/{profil}/corpus/copy", status_code=202)
@@ -304,11 +286,11 @@ async def admin_copy_corpus(profil: str, body: CopyCorpusRequest):
     destination already has documents, an index pointer, or index data.
     """
     d1, d2 = _rag_dirs()
-    return await _handle_rag_admin_errors_async(
-        admin.copy_corpus,
-        profil,
-        d1,
-        d2,
-        body.source_owner_id,
-        body.display_name,
-    )
+    with _rag_admin_errors():
+        return await admin.copy_corpus(
+            profil,
+            d1,
+            d2,
+            body.source_owner_id,
+            body.display_name,
+        )

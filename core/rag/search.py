@@ -75,7 +75,11 @@ def _settings(model_type: str) -> tuple[str, dict[str, str]]:
 
 
 def _chat_base_url() -> str:
-    # ponytail: base_url du client OpenAI dérivée de API_URL, env LLM_BASE_URL si la base n'est pas /v1
+    """Dérive la base du client OpenAI de ``API_URL``.
+
+    Retire le suffixe ``/chat/completions`` quand ``API_URL`` pointe
+    directement sur la route de chat, sinon utilise l'URL telle quelle.
+    """
     url = (API_URL or "").rstrip("/")
     if url.endswith("/chat/completions"):
         return url[: -len("/chat/completions")]
@@ -154,8 +158,8 @@ def preload() -> None:
         key = str(profile.id)
         try:
             get_agent(key)
-        except Exception as e:
-            logging.error(f"[RAG] Preload failed for profile {key}: {e}")
+        except Exception:
+            logging.exception("[RAG] Preload failed for profile %s", key)
 
 
 def system_prompt_for(model_type: str, config: dict[str, str] | None = None) -> str:
