@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 import shutil
@@ -12,6 +11,7 @@ from db import config_store
 from core.rag import index
 from core.rag.contexts import ContextUnavailableError as ContextUnavailableError
 from core.rag.contexts import context_id, resolve_profile_context
+from core.rag.json_store import write_json_atomic
 from core.async_workers import run_blocking
 
 _reindex_locks: dict[str, asyncio.Lock] = {}
@@ -127,20 +127,7 @@ def _write_status(profil: str, status: dict) -> None:
         **status,
     }
     p = _status_file_path(profil)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.parent / f".{p.name}.{uuid.uuid4()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(status, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(str(tmp), str(p))
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    write_json_atomic(p, status)
 
 
 def record_index_success(profil: str, table_name: str, fingerprint: str | None) -> None:

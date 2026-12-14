@@ -61,6 +61,7 @@ import yaml
 from db import config_store
 from db.config_store import EmbeddingSettings
 from core.rag.contexts import ContextUnavailableError, context_id
+from core.rag.json_store import write_json_atomic
 from core.async_workers import run_blocking
 
 API_KEY = os.getenv("API_KEY")
@@ -183,26 +184,16 @@ def _read_pointer() -> dict:
 def _write_index_json(
     path: Path, value: dict | list[str | int] | EmbeddingSettings
 ) -> None:
-    """Write JSON atomically: temp file, fsync, then rename over the target.
+    """Publish a RAG state file through the shared atomic JSON writer.
 
-    A crash leaves either the previous content or the new one, never a torn
-    file. Used for the pointer file and embedding metadata; pending
-    deletions have their own atomic writer.
+    Used for the pointer file and embedding metadata. A crash leaves either
+    the previous content or the new one, never a torn file.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.parent / f".{path.name}.{uuid.uuid4()}.tmp"
-    try:
-        with temporary.open("w", encoding="utf-8") as stream:
-            json.dump(value, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_json_atomic(path, value)
 
 
 def _write_pointer_atomic(pointer: dict) -> None:
-    _write_index_json(_pointer_path(), pointer)
+    write_json_atomic(_pointer_path(), pointer)
 
 
 async def update_pointer(profil: str, table: str) -> None:
@@ -302,21 +293,7 @@ def _load_pending_deletes() -> dict:
 
 
 def _write_pending_deletes_atomic(pending: dict) -> None:
-    p = _pending_deletes_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.parent / f".{p.name}.{uuid.uuid4()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(pending, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(str(tmp), str(p))
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    write_json_atomic(_pending_deletes_path(), pending)
 
 
 def _schedule_table_deletion(table_name: str) -> None:
