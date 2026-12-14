@@ -345,7 +345,7 @@ async def _run_reindex(
             )
         raise
     except Exception as e:
-        logging.error(f"[RAG] Reindex profile {profil}: FAILED: {e}")
+        logging.exception("[RAG] Reindex profile %s: FAILED", profil)
         await _cleanup_temp_table(profil, table_name)
         now = datetime.now(timezone.utc).isoformat()
         await run_blocking(

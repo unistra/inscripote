@@ -9,6 +9,7 @@ client disconnect or close error).
 
 import codecs
 import json
+from collections.abc import AsyncIterator
 
 import anyio
 import httpx
@@ -57,7 +58,7 @@ def _handle_sse_line(line: str, assistant_parts: list[str], log: ChatLog) -> Non
 
 async def stream_with_log(
     response: httpx.Response, assistant_parts: list[str], log: ChatLog
-):
+) -> AsyncIterator[bytes]:
     """Relay SSE bytes while collecting the text before each downstream send."""
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     line_buffer = ""

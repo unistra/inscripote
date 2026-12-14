@@ -302,13 +302,14 @@ def test_preload_logs_error_and_initializes_other_profile(
         call("secondary-model", "active_secondary", reranker),
     ]
     assert rag._profiles == expected_cache
-    assert caplog.record_tuples == [
-        (
-            "root",
-            logging.ERROR,
-            f"[RAG] Preload failed for profile {failed_profile}: profile unavailable",
-        )
-    ]
+    # The error detail lives in the traceback: logging.exception keeps it.
+    records = caplog.records
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert (
+        records[0].getMessage() == f"[RAG] Preload failed for profile {failed_profile}"
+    )
+    assert records[0].exc_info is not None
 
 
 def _agent_with_docs(docs):
