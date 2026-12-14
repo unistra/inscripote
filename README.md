@@ -42,7 +42,7 @@ Les données persistent dans des volumes Docker (`chatbot_documents`, `chatbot_d
 ```bash
 uv sync              # Installe les dépendances
 uv run uvicorn main:app --reload   # Backend sur :8000
-uv run streamlit run streamlit_app.py   # Admin sur :8501
+uv run streamlit run streamlit_asgi.py   # Admin sur :8501
 ```
 
 Prérequis : Python 3.13+, [uv](https://docs.astral.sh/uv/).
@@ -79,6 +79,10 @@ Ces vérifications sont exécutées automatiquement en CI (GitHub Actions, workf
 Le chatbot est **public par design** : `CHATBOT_ACCESS_KEY`, embarquée dans le HTML des pages, n'est **pas un secret** — c'est un bloqueur basique qui écarte les scripts aveugles, pas un attaquant déterminé. La clé LLM (`API_KEY`), elle, reste côté serveur.
 
 Le contrôle du trafic abusif (coût, quota LLM) se fait **en amont** : proxy inverse ou gateway LLM. L'application borne les payloads (nombre de messages, longueur du contenu) et rejette les messages `system` clients.
+
+## Protection anti-framing (clickjacking)
+
+Toutes les réponses HTTP de l'application portent `Content-Security-Policy: frame-ancestors 'none'` et `X-Frame-Options: DENY` (middleware `api/security_headers.py`) : aucune page ne peut être intégrée dans une iframe tierce. Le backend FastAPI l'applique via son middleware ; l'interface d'administration Streamlit est servie par le wrapper ASGI `streamlit_asgi.py` (`st.App` + le même middleware), le serveur Streamlit n'émettant aucun en-tête de ce type par défaut. Si un encadrement légitime devient nécessaire, remplacer `'none'` par une liste d'origines explicites — `'self'` ne couvre pas les sous-domaines.
 
 ## API admin
 

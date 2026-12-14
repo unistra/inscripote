@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
+
+from api.security_headers import SecurityHeadersMiddleware
 from jinja2 import Environment, FileSystemLoader
 from dotenv import load_dotenv
 from datetime import datetime
@@ -171,6 +173,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Anti-framing headers on every response (clickjacking protection).
+# Added last so it wraps the CORS middleware and headers are also sent on
+# preflight and error responses.
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Configure Jinja2Templates
 templates = Jinja2Templates(
