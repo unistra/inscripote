@@ -1,3 +1,12 @@
+"""Corpus governance and the reindexation/copy lifecycle of the RAG backend.
+
+Owns the error classes shared by the admin routes, the corpus lock registry,
+context resolution and the copy-readability check, plus ``trigger_reindex``
+(build a temporary table, validate it, atomically switch the pointer),
+orphaned-status recovery and the corpus copy lifecycle. Builds on
+``core.rag.index``; ``core.rag.documents`` builds on this module.
+"""
+
 import asyncio
 import logging
 import os
@@ -10,7 +19,7 @@ from pathlib import Path
 from db import config_store
 from core.rag import index
 from core.rag.contexts import ContextUnavailableError as ContextUnavailableError
-from core.rag.contexts import context_id, resolve_profile_context
+from core.rag.contexts import RagContext, context_id, resolve_profile_context
 from core.rag.json_store import write_json_atomic
 from core.async_workers import run_blocking
 
@@ -46,7 +55,7 @@ def _is_temporary(name: str) -> bool:
 
 def resolve_profile(
     profil: str, rag_docs_dir: str, rag_docs_dir_2: str, *, own: bool = False
-):
+) -> tuple[Path, bool]:
     context = _resolve_context(profil, rag_docs_dir, rag_docs_dir_2, own=own)
     _ensure_copy_readable(context.id)
     return context.docs_dir, context.shared
@@ -54,7 +63,7 @@ def resolve_profile(
 
 def _resolve_context(
     profil: str, rag_docs_dir: str, rag_docs_dir_2: str, *, own: bool = False
-):
+) -> RagContext:
     try:
         context = resolve_profile_context(
             profil, rag_docs_dir, rag_docs_dir_2, index.LANCEDB_PATH, own=own
@@ -164,12 +173,17 @@ async def trigger_reindex(
 ) -> dict:
     """Start a background reindexation and return immediately.
 
-    Contract: ``ConflictError`` when the context is already RUNNING or its
-    corpus is locked by another operation (copy or mutation). The corpus
-    lock is acquired before RUNNING is written — mutations cannot slip in
-    mid-flight — and the previous status is restored if startup fails before
-    the task is created. The returned table name is the temporary target
-    that ``_run_reindex`` will validate and publish.
+    The corpus lock is acquired before RUNNING is written — mutations cannot
+    slip in mid-flight — and the previous status is restored if startup fails
+    before the task is created.
+
+    Returns:
+        The RUNNING status snapshot, including the temporary table name that
+        ``_run_reindex`` will validate and publish.
+
+    Raises:
+        ConflictError: When the context is already RUNNING or its corpus is
+            locked by another operation (copy or mutation).
     """
     docs_dir, shared = await run_blocking(
         resolve_profile, profil, rag_docs_dir, rag_docs_dir_2, own=own
@@ -228,7 +242,7 @@ async def trigger_reindex(
             try:
                 await run_blocking(_write_status, profil, previous_status)
             except BaseException:
-                logging.error(f"[RAG] Failed to restore status for profile {profil}")
+                logging.error("[RAG] Failed to restore status for profile %s", profil)
             finally:
                 corpus_lock.release()
             raise
@@ -259,7 +273,7 @@ async def _run_reindex(
     """
     ingestion_done = threading.Event()
 
-    def _ingest():
+    def _ingest() -> str:
         try:
             if embedding_model is None:
                 detected = index.build_index(table_name, docs_dir)
@@ -371,7 +385,7 @@ async def _run_reindex(
 
 
 async def _delayed_pending_deletions() -> None:
-    """Attend 60s puis supprime les tables en attente de suppression."""
+    """Wait 60 s, then delete the tables queued for deletion."""
     while True:
         await asyncio.sleep(60)
         try:
@@ -381,7 +395,7 @@ async def _delayed_pending_deletions() -> None:
             ):
                 return
         except Exception as e:
-            logging.warning(f"[RAG] Delayed pending deletions failed: {e}")
+            logging.warning("[RAG] Delayed pending deletions failed: %s", e)
 
 
 async def _cleanup_temp_table(profil: str, table_name: str) -> None:
@@ -389,7 +403,7 @@ async def _cleanup_temp_table(profil: str, table_name: str) -> None:
 
 
 def _cleanup_temp_table_sync(profil: str, table_name: str) -> None:
-    """Supprime la table temporaire uniquement si elle n'est pas la table active."""
+    """Drop the temporary table only when it is not the active table."""
     try:
         active_table = index.get_active_table(profil)
         if table_name != active_table:
@@ -410,7 +424,7 @@ def _cleanup_temp_table_sync(profil: str, table_name: str) -> None:
 
 
 async def wait_for_reindex_tasks() -> None:
-    """Attend la fin des tâches de réindexation sans les annuler."""
+    """Wait for the reindexation tasks to finish without cancelling them."""
     for profil, task in list(_reindex_tasks.items()):
         if not task.done():
             try:
@@ -418,7 +432,9 @@ async def wait_for_reindex_tasks() -> None:
             except asyncio.CancelledError:
                 pass
             except Exception as e:
-                logging.error(f"[RAG] Reindex profile {profil}: error on shutdown: {e}")
+                logging.error(
+                    "[RAG] Reindex profile %s: error on shutdown: %s", profil, e
+                )
 
 
 def get_reindex_status(

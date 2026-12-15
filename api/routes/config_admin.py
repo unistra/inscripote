@@ -66,10 +66,15 @@ async def admin_list_rag_models(
     """List gateway models of one mode (embedding or rerank), sorted by name.
 
     Probes ``/model/info`` under API_BASE, then ``/v1/models`` after removing
-    any trailing ``/v1`` from the base. Returns the first catalog's matching
-    models. If a catalog responds but neither supplies matching models,
-    returns an empty list. No usable catalog response yields 502, and
-    missing API_BASE or API_KEY yields 503.
+    any trailing ``/v1`` from the base.
+
+    Returns:
+        The first catalog's matching models; an empty list when a catalog
+        responds but supplies none.
+
+    Raises:
+        HTTPException: 502 when no catalog responds usefully; 503 when
+            API_BASE or API_KEY is missing.
     """
     base = os.getenv("API_BASE", "").strip().rstrip("/")
     api_key = os.getenv("API_KEY")
@@ -167,8 +172,10 @@ def admin_get_config() -> ConfigurationResponse:
 def admin_update_config(changes: dict[str, StrictStr]) -> ConfigurationResponse:
     """Apply a partial update atomically and return the full updated snapshot.
 
-    Unknown keys or non-string values are rejected (422 via ConfigRoute);
-    a blank MODEL and a whitespace-only MODEL_2 raise 422 explicitly.
+    Raises:
+        HTTPException: 422 (via ``ConfigRoute``) for unknown keys or
+            non-string values; a blank MODEL and a whitespace-only MODEL_2
+            raise 422 explicitly.
     """
     if "MODEL" in changes and not changes["MODEL"].strip():
         raise HTTPException(status_code=422, detail="MODEL must not be blank.")

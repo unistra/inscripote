@@ -1,3 +1,12 @@
+"""RAG agent construction and context injection for chat requests.
+
+Caches one agno agent per ``(profile, table, model, reranker)`` so changing a
+model builds another agent without reindexing and changing a prompt does not
+rebuild anything. ``inject_context_with_docs`` optionally rewrites the query
+into a standalone question, pre-searches the knowledge base and injects the
+``<references>`` block into the last user message.
+"""
+
 import asyncio
 from contextlib import ExitStack
 import logging
@@ -75,10 +84,10 @@ def _settings(model_type: str) -> tuple[str, dict[str, str]]:
 
 
 def _chat_base_url() -> str:
-    """Dérive la base du client OpenAI de ``API_URL``.
+    """Derive the OpenAI client base URL from ``API_URL``.
 
-    Retire le suffixe ``/chat/completions`` quand ``API_URL`` pointe
-    directement sur la route de chat, sinon utilise l'URL telle quelle.
+    Strips the ``/chat/completions`` suffix when ``API_URL`` points
+    directly at the chat route; otherwise the URL is used as-is.
     """
     url = (API_URL or "").rstrip("/")
     if url.endswith("/chat/completions"):
@@ -200,10 +209,10 @@ async def _rewrite_query(agent, messages: list) -> str:
         )
         rewritten = (response.content or "").strip()
         if rewritten:
-            logging.info(f"[RAG] Query rewritten: {raw} -> {rewritten}")
+            logging.info("[RAG] Query rewritten: %s -> %s", raw, rewritten)
             return rewritten
     except Exception as e:
-        logging.warning(f"[RAG] Query rewriting failed, using raw query: {e}")
+        logging.warning("[RAG] Query rewriting failed, using raw query: %s", e)
     return raw
 
 
@@ -221,7 +230,7 @@ async def inject_context_with_docs(
     candidate_count = 0
     with ExitStack() as reservation:
 
-        def select_agent():
+        def select_agent() -> tuple[Agent, str]:
             with index.table_selection():
                 agent, table = get_agent(model_type, config)
                 reservation.enter_context(index.table_in_use(table))
@@ -234,14 +243,14 @@ async def inject_context_with_docs(
             and isinstance(messages[-1].get("content"), str)
         ):
             query = await _rewrite_query(agent, messages)
-            logging.info(f"[RAG] Searching knowledge base with query: {query}")
+            logging.info("[RAG] Searching knowledge base with query: %s", query)
             # _build_agent always attaches the concrete Knowledge implementation.
             knowledge = cast(Knowledge, agent.knowledge)
             with index.capture_reranking_candidates() as counts:
                 # LanceDB's async_search currently calls synchronous search directly.
                 docs = list(await run_blocking(knowledge.search, query))
             candidate_count = counts[0] if counts else len(docs)
-            logging.info(f"[RAG] Search returned {len(docs)} document(s)")
+            logging.info("[RAG] Search returned %s document(s)", len(docs))
             references = (
                 "\n\n".join(f"[{i}] {doc.content}" for i, doc in enumerate(docs, 1))
                 if docs
@@ -257,5 +266,5 @@ async def inject_context_with_docs(
         isinstance(m, dict) and m.get("role") == "system" for m in messages
     ):
         messages = [{"role": "system", "content": prompt}, *messages]
-    logging.info(f"[RAG] Context injection done, {len(messages)} messages to the LLM")
+    logging.info("[RAG] Context injection done, %s messages to the LLM", len(messages))
     return messages, docs, candidate_count

@@ -225,8 +225,8 @@ async def log_chat_exchange(log: ChatLog) -> None:
     application log only.
     """
     log.latency_ms = int((time.monotonic() - log._start) * 1000)
-    logging.info(f"User: {log.question} | Assistant: {log.answer}")
+    logging.info("User: %s | Assistant: %s", log.question, log.answer)
     try:
         await asyncio.to_thread(log_to_csv, log)
     except Exception as e:
-        logging.error(f"[CSV LOGGING FAILURE] {e}")
+        logging.error("[CSV LOGGING FAILURE] %s", e)

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from starlette.templating import _TemplateResponse as TemplateResponse
 
 from api.auth import require_admin
 from api.common import ConfigRoute, storage_errors
@@ -68,7 +69,7 @@ def create_public_pages_router(settings: PublicPagesSettings) -> APIRouter:
     router = APIRouter()
 
     @router.get("/")
-    async def read_index(request: Request):
+    async def read_index(request: Request) -> TemplateResponse:
         """Serves the main index.html file."""
         context = settings.template_context()
         if settings.index_template_file == settings.customizable_template:
@@ -105,14 +106,14 @@ def create_public_pages_router(settings: PublicPagesSettings) -> APIRouter:
         )
 
     @router.get("/inscripote")
-    async def read_inscripote_fr(request: Request):
+    async def read_inscripote_fr(request: Request) -> TemplateResponse:
         """Serves the French version of Inscripote."""
         return settings.templates.TemplateResponse(
             request=request, name="inscripote.j2", context=settings.template_context()
         )
 
     @router.get("/accueil_international")
-    async def read_accueil_international_fr(request: Request):
+    async def read_accueil_international_fr(request: Request) -> TemplateResponse:
         """Serves the French version of the International Welcome chatbot."""
         return settings.templates.TemplateResponse(
             request=request,
@@ -121,7 +122,7 @@ def create_public_pages_router(settings: PublicPagesSettings) -> APIRouter:
         )
 
     @router.get("/accueil_international_en")
-    async def read_accueil_international_en(request: Request):
+    async def read_accueil_international_en(request: Request) -> TemplateResponse:
         """Serves the English version of the International Welcome chatbot."""
         english_welcome_message = (
             settings.welcome_message.replace("Bonjour", "Hello")
@@ -183,7 +184,9 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
 
         Secrets are stripped from the template context (CHATBOT_ACCESS_KEY
         and CHATBOT_PROXY_URL are popped) so the preview never exposes them.
-        409 when the active template is not customizable.
+
+        Raises:
+            HTTPException: 409 when the active template is not customizable.
         """
         _require_customizable_template(settings)
         with storage_errors():
@@ -219,9 +222,12 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
     def admin_publish_public_page(draft: PageDraft) -> PageDraft:
         """Persist the draft with optimistic concurrency on the revision.
 
-        A stale revision (published from another session since) raises 409
-        instead of overwriting; on success the draft is returned with the
-        new revision.
+        Returns:
+            The draft with the new revision.
+
+        Raises:
+            HTTPException: 409 when the revision is stale (published from
+                another session since), instead of overwriting it.
         """
         _require_customizable_template(settings)
         with storage_errors():
@@ -246,7 +252,7 @@ def create_admin_pages_router(settings: PublicPagesSettings) -> APIRouter:
             }
         },
     )
-    async def verify_admin(request: Request):
+    async def verify_admin(request: Request) -> dict:
         """Verify the admin token and report the two UI-affecting flags.
 
         ``rag_mode`` shows or hides the Documents page; ``public_page_editable``

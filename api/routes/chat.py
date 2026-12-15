@@ -70,6 +70,7 @@ def create_chat_router(service: ChatService) -> APIRouter:
 
     @router.post(
         "/api/chat",
+        response_model=None,
         responses={
             400: {"description": "Invalid JSON request body."},
             401: {"description": "Authorization header missing or malformed."},
@@ -87,11 +88,12 @@ def create_chat_router(service: ChatService) -> APIRouter:
             },
         },
     )
-    async def chat_proxy(request: Request):
-        """
-        Proxy for the chat API.
-        Receives a request from the frontend, adds authentication, and forwards it.
-        Requires a valid access key in the Authorization header.
+    async def chat_proxy(request: Request) -> dict | ChatStreamingResponse:
+        """Proxy for the chat API.
+
+        Receives a request from the frontend, adds authentication, and
+        forwards it. Requires a valid access key in the Authorization
+        header.
         """
         _require_chat_access(request)
 

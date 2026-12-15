@@ -1,5 +1,15 @@
+"""FastAPI application assembly: configuration, routers, templates and lifespan.
+
+Loads ``.env``, validates the required environment variables and initializes
+the SQLite settings store before importing application modules. Builds the
+FastAPI app with the chat, public page and admin routers, mounts the static
+directories, and runs the RAG startup sequence in the lifespan when
+``RAG_MODE=true``.
+"""
+
 import os
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -156,7 +166,7 @@ chat_router = create_chat_router(chat_service)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if RAG_MODE:
         await admin.wait_for_reindex_tasks()
@@ -219,7 +229,7 @@ app.mount("/fonts", StaticFiles(directory="static/fonts"), name="fonts")
 
 
 @app.get("/health")
-async def health():
+async def health() -> dict:
     """Liveness probe for the backend proxy."""
     return {"status": True}
 

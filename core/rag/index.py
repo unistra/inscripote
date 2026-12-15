@@ -37,6 +37,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -85,7 +86,7 @@ _in_use_counts: dict[str, int] = {}
 
 
 @contextmanager
-def table_in_use(table_name: str):
+def table_in_use(table_name: str) -> Iterator[None]:
     """Reserve a table for the duration of the enclosed block.
 
     Counts are per table and guarded by ``_in_use_lock``; cleanup defers
@@ -106,7 +107,7 @@ def table_in_use(table_name: str):
 
 
 @contextmanager
-def table_selection():
+def table_selection() -> Iterator[None]:
     """Guard agent selection and reservation acquisition on the read path.
 
     Held while a reader picks the active table and enters ``table_in_use()``,
@@ -130,7 +131,7 @@ def in_use_tables() -> set[str]:
 
 
 class NoPointerEntryError(Exception):
-    """Le profil n'a pas d'entrée dans le fichier pointeur."""
+    """The profile has no entry in the pointer file."""
 
 
 def _pointer_path() -> Path:
@@ -138,7 +139,7 @@ def _pointer_path() -> Path:
 
 
 def _load_pointer_raw() -> dict:
-    """Lit le fichier pointeur. Lève une exception si le fichier est invalide."""
+    """Read the pointer file, raising when the file is invalid."""
     p = _pointer_path()
     if not p.exists():
         return {}
@@ -158,7 +159,7 @@ def _load_pointer_raw() -> dict:
 
 
 def _read_pointer() -> dict:
-    """Lit le pointeur et valide les entrées. Lève une exception si une entrée est malformée."""
+    """Read the pointer and validate its entries, raising if one is malformed."""
     raw = _load_pointer_raw()
     result = {}
     for profil, entry in raw.items():
@@ -216,7 +217,7 @@ def _update_pointer(profil: str, table: str) -> None:
                 pointer = _read_pointer()
                 pointer[profil] = {"table": table}
                 _write_pointer_atomic(pointer)
-                logging.info(f"[RAG] Pointer updated: profile {profil} -> {table}")
+                logging.info("[RAG] Pointer updated: profile %s -> %s", profil, table)
 
 
 def get_active_table(profil: str) -> str:
@@ -257,7 +258,7 @@ def _pending_deletes_lock_path() -> Path:
 
 
 @contextmanager
-def _pending_deletes_file_lock():
+def _pending_deletes_file_lock() -> Iterator[None]:
     lock_path = _pending_deletes_lock_path()
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
@@ -308,16 +309,20 @@ def _schedule_table_deletion(table_name: str) -> None:
             pending = _load_pending_deletes()
             pending[table_name] = time.time()
             _write_pending_deletes_atomic(pending)
-    logging.info(f"[RAG] Scheduled deletion of table '{table_name}' (delay: 60s)")
+    logging.info("[RAG] Scheduled deletion of table '%s' (delay: 60s)", table_name)
 
 
 def _active_tables() -> set[str] | None:
-    """Tables actives selon le pointeur. None si le pointeur est illisible
-    (comportement sûr : ne supprimer aucune table)."""
+    """Active tables according to the pointer.
+
+    Returns:
+        The active table names, or ``None`` when the pointer is
+            unreadable — cleanup then deletes no table.
+    """
     try:
         pointer = _read_pointer()
     except RuntimeError as e:
-        logging.warning(f"[RAG] Pointer unreadable, no table will be deleted: {e}")
+        logging.warning("[RAG] Pointer unreadable, no table will be deleted: %s", e)
         return None
     return {entry["table"] for entry in pointer.values()}
 
@@ -392,7 +397,7 @@ def process_pending_deletions() -> None:
                     try:
                         if table_name in conn.list_tables().tables:
                             conn.drop_table(table_name)
-                            logging.info(f"[RAG] Deleted pending table '{table_name}'")
+                            logging.info("[RAG] Deleted pending table '%s'", table_name)
                         else:
                             logging.info(
                                 f"[RAG] Pending table '{table_name}' already gone"
@@ -416,9 +421,12 @@ class CorruptReindexStatusError(RuntimeError):
 def read_reindex_status(profil: str) -> dict:
     """Validate persisted state before using it for recovery or deletion.
 
-    A missing file yields the IDLE defaults. Any malformed content raises
-    ``CorruptReindexStatusError``, which suspends recovery and cleanup
-    rather than acting on untrustworthy metadata.
+    A missing file yields the IDLE defaults.
+
+    Raises:
+        CorruptReindexStatusError: If the persisted content is malformed,
+            which suspends recovery and cleanup rather than acting on
+            untrustworthy metadata.
     """
     empty = dict(
         status="IDLE", started_at=None, finished_at=None, error=None, new_table=None
@@ -586,7 +594,7 @@ _reranking_candidates: ContextVar[list[int] | None] = ContextVar[list[int] | Non
 
 
 @contextmanager
-def capture_reranking_candidates():
+def capture_reranking_candidates() -> Iterator[list[int]]:
     counts: list[int] = []
     token = _reranking_candidates.set(counts)
     try:
@@ -827,7 +835,7 @@ def validate_new_table(table_name: str, docs_dir: str) -> None:
     corpus_count = _count_corpus_files(docs_dir)
     if row_count == 0:
         if corpus_count == 0:
-            logging.info(f"[RAG] Table '{table_name}' is empty (corpus empty), OK")
+            logging.info("[RAG] Table '%s' is empty (corpus empty), OK", table_name)
             return
         raise RuntimeError(
             f"Corpus non vide ({corpus_count} fichiers) mais aucun segment indexé "
@@ -889,5 +897,5 @@ def bootstrap_if_needed(profil: str, docs_dir: str) -> str | None:
     build_index(default_table, docs_dir)
     validate_new_table(default_table, docs_dir)
     _write_pointer_atomic({**pointer, profil: {"table": default_table}})
-    logging.info(f"[RAG] Profile {profil}: bootstrap complete")
+    logging.info("[RAG] Profile %s: bootstrap complete", profil)
     return default_table

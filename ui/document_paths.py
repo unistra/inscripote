@@ -1,3 +1,5 @@
+"""Pure path helpers for the documents page (no Streamlit, no API access)."""
+
 from pathlib import Path
 
 

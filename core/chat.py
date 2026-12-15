@@ -34,7 +34,9 @@ class ChatSettings:
 class ChatServiceError(Exception):
     """Exchange failure carrying the HTTP status and the log code to report."""
 
-    def __init__(self, status_code: int, detail: str, log_code: str | None = None):
+    def __init__(
+        self, status_code: int, detail: str, log_code: str | None = None
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
@@ -88,7 +90,7 @@ def upstream_error_code(error: httpx.HTTPError) -> str:
 class ChatService:
     """One chat service instance bound to the settings of its application."""
 
-    def __init__(self, settings: ChatSettings, rag=None):
+    def __init__(self, settings: ChatSettings, rag=None) -> None:
         self.settings = settings
         # RAG module, injected by the assembly when RAG_MODE is on. Never
         # imported here so that agno/lancedb stay unused in proxy mode.
@@ -109,8 +111,11 @@ class ChatService:
 
         The retrieved passages are recorded on ``chat_log`` (contexts, aligned
         source metadata and candidate count) and the ``<references>`` block is
-        appended to the last user message. Raises :class:`ChatServiceError`
-        with a 503 status when the profile has no usable context.
+        appended to the last user message.
+
+        Raises:
+            ChatServiceError: With a 503 status when the profile has no
+                usable context.
         """
         from core.rag.contexts import ContextUnavailableError
         from core.rag.index import IndexEmbeddingMetadataError
@@ -118,7 +123,7 @@ class ChatService:
         chat_log.retrieval_k = selected.profile.reranker.retrieval_k
         if selected.rag_type is None or not selected.rag_context_available:
             raise ChatServiceError(503, "RAG context unavailable for this profile.")
-        logging.info(f"[CHAT] RAG mode: injecting context (type={model_type or '1'})")
+        logging.info("[CHAT] RAG mode: injecting context (type=%s)", model_type or "1")
         try:
             (
                 augmented_messages,
@@ -170,8 +175,9 @@ class ChatService:
     def parse_answer(self, response: httpx.Response) -> dict:
         """Validate the buffered upstream JSON and return the assistant payload.
 
-        Raises :class:`ChatServiceError` with a 502 status when the provider
-        answer is missing or malformed.
+        Raises:
+            ChatServiceError: With a 502 status when the provider answer is
+                missing or malformed.
         """
         try:
             data = response.json()

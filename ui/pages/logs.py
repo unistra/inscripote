@@ -1,3 +1,9 @@
+"""Logs page: daily chat log listing and CSV download.
+
+Lists the log files through the admin API and downloads a given day in the
+historical three-column format or the enriched format, optionally as a zip.
+"""
+
 import io
 import hashlib
 import json
@@ -9,6 +15,7 @@ from datetime import datetime
 import httpx
 import pandas as pd
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from ui import api_client
 
@@ -23,7 +30,7 @@ def _remember_log_expander(key: str) -> None:
     st.session_state.setdefault("logs_view_expanded", {})[key] = st.session_state[key]
 
 
-def _log_expander(label: str, identity: str):
+def _log_expander(label: str, identity: str) -> DeltaGenerator:
     key = f"logs_expand_{identity}"
     saved = st.session_state.setdefault("logs_view_expanded", {})
     st.session_state[key] = saved.get(key, False)

@@ -47,7 +47,7 @@ def widget_key(name: str) -> str:
     return f"{editor['widget_prefix']}_{name}"
 
 
-def edit_field(label: str, data: dict, field: str, widget, key: str, **kwargs):
+def edit_field(label: str, data: dict, field: str, widget, key: str, **kwargs) -> None:
     def remember() -> None:
         data[field] = st.session_state[key]
 

@@ -1,3 +1,10 @@
+"""Streamlit admin UI entrypoint: authentication, navigation and sidebar.
+
+Verifies the admin token against the FastAPI backend, then exposes the
+authenticated pages through ``st.navigation``. ``ENVIRONMENT=test`` adds a
+"— Test" title suffix and a warning banner.
+"""
+
 import os
 
 from dotenv import load_dotenv
