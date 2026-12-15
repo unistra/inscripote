@@ -80,7 +80,7 @@ def _rag_admin_errors() -> Iterator[None]:
             ) from error
 
 
-def _iter_upload_chunks(upload: UploadFile):
+def _iter_upload_chunks(upload: UploadFile) -> Iterator[bytes]:
     while True:
         chunk = upload.file.read(documents.CHUNK_SIZE)
         if not chunk:
@@ -89,7 +89,7 @@ def _iter_upload_chunks(upload: UploadFile):
 
 
 @admin_rag_router.get("/{profil}/documents")
-def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used"):
+def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used") -> dict:
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
         return documents.list_documents(profil, d1, d2, own=scope == "own")
@@ -98,7 +98,7 @@ def admin_list_documents(profil: str, scope: Literal["used", "own"] = "used"):
 @admin_rag_router.post("/{profil}/documents", status_code=201)
 def admin_add_document(
     profil: str, file: UploadFile = File(...), scope: Literal["used", "own"] = "used"
-):
+) -> dict:
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
         return documents.add_document(
@@ -118,7 +118,7 @@ def admin_replace_document(
     path: str = Query(...),
     new_path: str | None = Query(None),
     scope: Literal["used", "own"] = "used",
-):
+) -> dict:
     d1, d2 = _rag_dirs()
     if new_path:
         new_filename = new_path
@@ -143,7 +143,7 @@ def admin_replace_document(
 @admin_rag_router.delete("/{profil}/documents")
 def admin_delete_document(
     profil: str, path: str = Query(...), scope: Literal["used", "own"] = "used"
-):
+) -> dict:
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
         documents.delete_document(profil, d1, d2, path, own=scope == "own")
@@ -156,7 +156,7 @@ def admin_replace_document_legacy(
     filename: str,
     file: UploadFile = File(...),
     scope: Literal["used", "own"] = "used",
-):
+) -> dict:
     """Keep the historical single-file URL using the same replacement rules."""
     return admin_replace_document(profil, file, filename, None, scope)
 
@@ -164,7 +164,7 @@ def admin_replace_document_legacy(
 @admin_rag_router.delete("/{profil}/documents/{filename}", include_in_schema=False)
 def admin_delete_document_legacy(
     profil: str, filename: str, scope: Literal["used", "own"] = "used"
-):
+) -> dict:
     """Keep the historical single-file URL without duplicating CRUD logic."""
     return admin_delete_document(profil, filename, scope)
 
@@ -174,7 +174,7 @@ def admin_move_document(
     profil: str,
     payload: MoveDocumentRequest = Body(...),
     scope: Literal["used", "own"] = "used",
-):
+) -> dict:
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
         return documents.move_document(
@@ -192,7 +192,7 @@ def admin_create_folder(
     profil: str,
     payload: CreateFolderRequest = Body(...),
     scope: Literal["used", "own"] = "used",
-):
+) -> dict:
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
         return documents.create_folder(profil, d1, d2, payload.path, own=scope == "own")
@@ -201,12 +201,13 @@ def admin_create_folder(
 @admin_rag_router.delete("/{profil}/folders")
 def admin_delete_folder(
     profil: str, path: str = Query(...), scope: Literal["used", "own"] = "used"
-):
+) -> dict:
     """Delete a folder and all of its contents.
 
-    404 when the folder does not exist, 400 when ``path`` is not a folder,
-    403 when the profile shares another corpus, 409 while the corpus is
-    locked.
+    Raises:
+        HTTPException: 404 when the folder does not exist; 400 when
+            ``path`` is not a folder; 403 when the profile shares another
+            corpus; 409 while the corpus is locked.
     """
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
@@ -219,13 +220,16 @@ async def admin_trigger_reindex(
     profil: str,
     scope: Literal["used", "own"] = "used",
     body: ReindexRequest | None = None,
-):
+) -> dict:
     """Start a background reindexation and answer 202 immediately.
 
-    The response carries the temporary table being built. 409 when the
-    context is already RUNNING or its corpus is locked by another operation;
-    403 when the profile shares another corpus. Read the outcome through
-    GET ``/{profil}/reindex/status``.
+    The response carries the temporary table being built; read the outcome
+    through GET ``/{profil}/reindex/status``.
+
+    Raises:
+        HTTPException: 409 when the context is already RUNNING or its
+            corpus is locked by another operation; 403 when the profile
+            shares another corpus.
     """
     d1, d2 = _rag_dirs()
     options = {"embedding_model": body.model} if body else {}
@@ -236,11 +240,14 @@ async def admin_trigger_reindex(
 
 
 @admin_rag_router.get("/{profil}/reindex/status")
-def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used"):
+def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used") -> dict:
     """Read the persisted reindexation outcome for the context.
 
-    Returns IDLE, RUNNING, SUCCESS or FAILED with timing, error details and
-    the ``shared`` flag; reads on a shared corpus succeed.
+    Reads on a shared corpus succeed.
+
+    Returns:
+        IDLE, RUNNING, SUCCESS or FAILED with timing, error details and
+        the ``shared`` flag.
     """
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
@@ -248,14 +255,14 @@ def admin_reindex_status(profil: str, scope: Literal["used", "own"] = "used"):
 
 
 @admin_rag_router.get("/corpora")
-def admin_list_corpora():
+def admin_list_corpora() -> dict:
     """List every permanent corpus (name and owner only, no deployment paths)."""
     with _rag_admin_errors():
         return admin.list_corpora()
 
 
 @admin_rag_router.get("/{profil}/corpus")
-def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
+def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used") -> dict:
     """Describe the corpus in effect: directory state, index state, shared flag."""
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
@@ -263,14 +270,14 @@ def admin_corpus_info(profil: str, scope: Literal["used", "own"] = "used"):
 
 
 @admin_rag_router.patch("/{profil}/corpus")
-def admin_rename_corpus(profil: str, body: RenameCorpusRequest):
+def admin_rename_corpus(profil: str, body: RenameCorpusRequest) -> dict:
     """Rename the permanent corpus display name; 404 when the owner is unknown."""
     with _rag_admin_errors():
         return admin.rename_corpus(profil, body.display_name)
 
 
 @admin_rag_router.post("/{profil}/corpus", status_code=201)
-def admin_initialize_corpus(profil: str):
+def admin_initialize_corpus(profil: str) -> dict:
     """Create the profile's own corpus directory; 409 when the corpus is locked."""
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():
@@ -278,12 +285,15 @@ def admin_initialize_corpus(profil: str):
 
 
 @admin_rag_router.post("/{profil}/corpus/copy", status_code=202)
-async def admin_copy_corpus(profil: str, body: CopyCorpusRequest):
+async def admin_copy_corpus(profil: str, body: CopyCorpusRequest) -> dict:
     """Start a background copy of another corpus into the profile's own corpus.
 
-    Answers 202 after scheduling the background task. Returns 409 when
-    source and destination are the same, either corpus is locked, or the
-    destination already has documents, an index pointer, or index data.
+    Answers 202 after scheduling the background task.
+
+    Raises:
+        HTTPException: 409 when source and destination are the same, either
+            corpus is locked, or the destination already has documents, an
+            index pointer, or index data.
     """
     d1, d2 = _rag_dirs()
     with _rag_admin_errors():

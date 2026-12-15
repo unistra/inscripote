@@ -17,7 +17,7 @@ from ui.documents_state import (
 ALLOWED_TYPES = ["txt", "md", "rst", "pdf", "docx", "xlsx", "xls"]
 
 
-def _document_api(function, profil: str, *args, scope: str, **kwargs):
+def _document_api(function, profil: str, *args, scope: str, **kwargs) -> dict:
     """Keep document actions bound to the displayed corpus scope."""
     if scope == "own":
         return function(profil, *args, scope="own", **kwargs)

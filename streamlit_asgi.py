@@ -1,17 +1,17 @@
-"""ASGI wrapper de l'admin Streamlit avec en-têtes de sécurité anti-framing.
+"""ASGI wrapper for the Streamlit admin, with anti-framing security headers.
 
-L'admin Streamlit est exposé publiquement (formulaire de login inclus) ; le
-serveur Streamlit n'émet aucun en-tête anti-framing par défaut. Ce wrapper le
-sert via ``st.App`` (intégration ASGI/uvicorn de Streamlit) avec le même
-middleware que le backend FastAPI, pour que ``frame-ancestors 'none'`` et
-``X-Frame-Options: DENY`` s'appliquent aussi à l'interface d'administration.
+The Streamlit admin is exposed publicly (login form included) and the
+Streamlit server sends no anti-framing headers by default. This wrapper
+serves it through ``st.App`` (Streamlit's ASGI/uvicorn integration) with
+the same middleware as the FastAPI backend, so ``frame-ancestors 'none'``
+and ``X-Frame-Options: DENY`` also apply to the administration interface.
 
-Lancer avec :
+Run with:
 
     streamlit run streamlit_asgi.py --server.port 8501 --server.address 0.0.0.0
 
-Le middleware étant ASGI pur (``api.security_headers``), il laisse passer les
-scopes non-HTTP : les WebSockets de Streamlit ne sont pas affectés.
+The middleware is pure ASGI (``api.security_headers``), so non-HTTP scopes
+pass through untouched: Streamlit's WebSockets are unaffected.
 """
 
 import streamlit as st

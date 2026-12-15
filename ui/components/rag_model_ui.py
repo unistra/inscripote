@@ -1,3 +1,9 @@
+"""Embedding and reranker model selection widget for the Streamlit UI.
+
+``select_rag_model`` lists the catalog for the given mode through the API
+client, caching it in the session state for 60 seconds.
+"""
+
 from collections.abc import Callable
 from time import monotonic
 from typing import Literal

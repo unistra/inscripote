@@ -1,3 +1,9 @@
+"""Bearer token authentication for the admin API routes.
+
+``require_admin`` compares the ``Authorization: Bearer`` header against
+``ADMIN_API_TOKEN`` in constant time and never exposes the token value.
+"""
+
 import os
 import secrets
 
@@ -5,11 +11,14 @@ from fastapi import HTTPException, Request
 
 
 def require_admin(request: Request) -> None:
-    """Dépendance FastAPI protégeant les routes admin.
+    """FastAPI dependency protecting the admin routes.
 
-    - 401 : en-tête Authorization absent, malformé, ou token invalide.
-    - Aucune exposition de la valeur du token dans les réponses.
-    - ADMIN_API_TOKEN lu à l'appel (après load_dotenv dans main.py).
+    ``ADMIN_API_TOKEN`` is read at call time (after the ``load_dotenv`` in
+    ``main.py``); the token value is never exposed in responses.
+
+    Raises:
+        HTTPException: 401 when the Authorization header is missing or
+            malformed, or when the token does not match.
     """
     auth_header = request.headers.get("Authorization")
     if not auth_header or not auth_header.startswith("Bearer "):

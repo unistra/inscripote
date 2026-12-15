@@ -397,7 +397,11 @@ def _initialize_legacy_schema(connection: sqlite3.Connection) -> None:
     Seeded from ``_DEFAULTS`` plus the environment on a fresh database;
     existing rows are never overwritten (INSERT OR IGNORE). The table is
     retained as an archive — later versions read and write the profiles
-    table instead — and any other stored shape raises RuntimeError.
+    table instead.
+
+    Raises:
+        RuntimeError: If the stored table is missing or has a divergent
+            column layout.
     """
     existing = connection.execute(
         "SELECT type FROM sqlite_master WHERE name = ?", ("configuration",)
@@ -760,7 +764,11 @@ def list_profiles(
 
 
 def get_profile(profile_id: int, db_path: str | Path | None = None) -> Profile:
-    """Read a profile regardless of activation, or raise KeyError if unknown."""
+    """Read a profile regardless of activation.
+
+    Raises:
+        KeyError: If no profile with the given ID exists.
+    """
     _validate_id(profile_id)
     with closing(connect_database(db_path)) as connection, connection:
         _initialize_schema(connection)

@@ -1,3 +1,10 @@
+"""HTTP client for every FastAPI admin API call made by the Streamlit UI.
+
+Holds the shared ``httpx.Client`` (``@st.cache_resource``, base URL from
+``FASTAPI_URL``), attaches the bearer token from the session state and
+translates transport and API failures into ``ApiError``.
+"""
+
 import io
 import os
 import zipfile
@@ -11,7 +18,7 @@ FASTAPI_URL = os.getenv("FASTAPI_URL", "http://127.0.0.1:8000")
 
 
 class ApiError(Exception):
-    def __init__(self, status_code: int, detail: str):
+    def __init__(self, status_code: int, detail: str) -> None:
         self.status_code = status_code
         self.detail = detail
         super().__init__(f"{status_code}: {detail}")
@@ -46,11 +53,17 @@ def _request(
     json: dict | None = None,
     files: dict | None = None,
 ) -> httpx.Response:
-    """Send an admin-authenticated request and raise ``ApiError`` on failure.
+    """Send an admin-authenticated request.
 
     Client and headers are resolved through the module-level helpers at call
-    time, so callers (and tests) can substitute them. Returns the raw
-    response: callers pick ``.json()``, ``.text`` or ``.content``.
+    time, so callers (and tests) can substitute them.
+
+    Returns:
+        The raw response; callers pick ``.json()``, ``.text`` or ``.content``.
+
+    Raises:
+        ApiError: When no admin token is in the session state, or when the
+            API responds with an error status.
     """
     response = _get_client().request(
         method, path, headers=_headers(), params=params, json=json, files=files

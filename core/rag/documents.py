@@ -75,8 +75,11 @@ def _staged_upload(docs_dir: Path, content_iter: Iterable[bytes]) -> Iterator[Pa
 
     The temporary file is removed when the block exits, whether the caller's
     publication succeeded or failed (after ``os.replace`` it no longer exists:
-    missing_ok). The size limit is enforced while consuming the chunks, so an
-    oversized upload raises ``SizeExceededError`` before anything is published.
+    missing_ok).
+
+    Raises:
+        SizeExceededError: If the chunks exceed the size limit, before
+            anything is published.
     """
     tmp_path = docs_dir / f".upload-{uuid.uuid4()}.tmp"
     fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
@@ -285,9 +288,12 @@ def delete_folder(
 
     Removal is recursive (``shutil.rmtree``). Symlinks inside the deleted
     folder are unlinked, never followed, so their external targets survive.
-    Raises ``NotFoundError`` when the folder does not exist,
-    ``ValidationError`` when ``path`` is not a folder, and ``ConflictError``
-    while the corpus is locked by a copy or reindexation.
+
+    Raises:
+        NotFoundError: When the folder does not exist.
+        ValidationError: When ``path`` is not a folder.
+        ConflictError: While the corpus is locked by a copy or
+            reindexation.
     """
     _validate_folder_path(path)
     docs_dir, shared = resolve_profile(profil, rag_docs_dir, rag_docs_dir_2, own=own)

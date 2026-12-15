@@ -1,3 +1,9 @@
+"""Chat test page: sends messages to ``/api/chat`` with per-profile history.
+
+Runs each request in the bounded thread pool from ``ui.chat_jobs`` so the
+Streamlit UI stays responsive while the chatbot answers.
+"""
+
 from pathlib import Path
 import uuid
 

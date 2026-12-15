@@ -43,10 +43,15 @@ def get_public_page() -> tuple[int, str | None]:
 def publish_public_page(revision: int, content: str) -> int:
     """Publish page content with optimistic concurrency on the revision.
 
-    The caller's revision must match the stored one (0 when unpublished);
-    a mismatch raises PublicPageConflictError instead of overwriting a
-    concurrent publication. The check and the write share the same
-    BEGIN IMMEDIATE transaction. Returns the new revision.
+    The caller's revision must match the stored one (0 when unpublished).
+    The check and the write share the same BEGIN IMMEDIATE transaction.
+
+    Returns:
+        The new revision.
+
+    Raises:
+        PublicPageConflictError: If a concurrent publication changed the
+            stored revision in the meantime.
     """
     with closing(connect_database(None)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")

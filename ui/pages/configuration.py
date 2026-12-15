@@ -1,3 +1,9 @@
+"""Configuration page: active-profile settings and persistent slot management.
+
+Edits model, prompt and reranker settings through ``/api/admin/profiles``;
+prompts are hidden when RAG is disabled without erasing the saved values.
+"""
+
 import warnings
 from collections.abc import Callable
 from time import monotonic

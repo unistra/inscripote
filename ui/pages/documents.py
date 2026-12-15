@@ -1,3 +1,11 @@
+"""Documents page: corpus selection, document CRUD and reindexation controls.
+
+Renders the corpus picker, the document table with folder-scoped actions and
+the reindexation status fragment; dialogs and row actions are delegated to
+``ui.components.document_actions`` and session-state helpers to
+``ui.documents_state``.
+"""
+
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 

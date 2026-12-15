@@ -52,7 +52,7 @@ def _resolve_log_file(date: str, directory: Path) -> Path:
 
 
 @logs_admin_router.get("")
-async def list_logs():
+async def list_logs() -> dict:
     """List available log dates; an absent directory yields an empty list."""
     directory = log_dir()
     if not directory.is_dir():
@@ -72,12 +72,15 @@ async def list_logs():
 def download_log(
     date: str,
     format: Literal["historical", "rich"] = "historical",
-):
+) -> Response:
     """Download one day's log as CSV, rendered under the shared lock.
 
     ``historical`` (default) projects successful exchanges to three columns;
-    ``rich`` returns the full 13-column enriched format. Invalid dates raise
-    400, a missing or symlinked file 404.
+    ``rich`` returns the full 13-column enriched format.
+
+    Raises:
+        HTTPException: 400 for an invalid date; 404 when the file is
+            missing or symlinked.
     """
     directory = log_dir()
     with csv_log_shared_lock(directory):
@@ -93,12 +96,15 @@ def download_log(
 
 
 @logs_admin_router.delete("")
-def delete_logs(body: DeleteLogsRequest):
+def delete_logs(body: DeleteLogsRequest) -> dict:
     """Delete several log days, each under the exclusive lock.
 
     Partial success is normal: deleted and not-found dates are both reported
-    (invalid dates and missing files land in ``not_found``). 422 when the
-    body lists no date, 404 only when nothing was deleted.
+    (invalid dates and missing files land in ``not_found``).
+
+    Raises:
+        HTTPException: 422 when the body lists no date; 404 only when
+            nothing was deleted.
     """
     if not body.dates:
         raise HTTPException(status_code=422, detail="No dates provided.")
