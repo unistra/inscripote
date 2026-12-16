@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import runpy
@@ -10,7 +11,8 @@ import dotenv
 import pytest
 from fastapi.testclient import TestClient
 
-import config_store
+import core.rag
+from db import config_store
 
 
 @pytest.mark.parametrize("rag_enabled", [False, True])
@@ -72,24 +74,31 @@ def test_startup_seeds_sqlite_after_dotenv_before_rag(
 
     monkeypatch.setattr(dotenv, "load_dotenv", load_dotenv)
     monkeypatch.setattr(config_store, "initialize_database", initialize_database)
-    monkeypatch.setitem(
-        sys.modules,
-        "rag",
-        SimpleNamespace(RAG_DOCS_DIR="docs1", RAG_DOCS_DIR_2="docs2", preload=preload),
+    if rag_enabled:
+        # Pré-importe la chaîne réelle (api.routes.rag_admin → core.rag.*)
+        # avant les stubs, pour que le runpy ci-dessous ne dépende pas de
+        # l'ordre de collecte des fichiers de tests.
+        importlib.import_module("api.routes.rag_admin")
+    # La ré-exécution de main importe les sous-modules core.rag.* : stubber
+    # les attributs du paquet (les from-imports les consultent en premier)
+    # ET les entrées sys.modules (imports directs du sous-module), pour que
+    # les imports réels faits pendant la collecte ne fuient pas dans le run.
+    search_stub = SimpleNamespace(
+        RAG_DOCS_DIR="docs1", RAG_DOCS_DIR_2="docs2", preload=preload
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "rag_index",
-        SimpleNamespace(
-            bootstrap_if_needed=bootstrap,
-            cleanup_old_tables=cleanup,
-            process_pending_deletions=process_pending,
-            LANCEDB_PATH=str(tmp_path / "lancedb"),
-        ),
+    index_stub = SimpleNamespace(
+        bootstrap_if_needed=bootstrap,
+        cleanup_old_tables=cleanup,
+        process_pending_deletions=process_pending,
+        LANCEDB_PATH=str(tmp_path / "lancedb"),
     )
-    monkeypatch.setitem(
-        sys.modules, "rag_admin", SimpleNamespace(recover_orphaned_status=recover)
-    )
+    admin_stub = SimpleNamespace(recover_orphaned_status=recover)
+    monkeypatch.setattr(core.rag, "search", search_stub, raising=False)
+    monkeypatch.setattr(core.rag, "index", index_stub, raising=False)
+    monkeypatch.setattr(core.rag, "admin", admin_stub, raising=False)
+    monkeypatch.setitem(sys.modules, "core.rag.search", search_stub)
+    monkeypatch.setitem(sys.modules, "core.rag.index", index_stub)
+    monkeypatch.setitem(sys.modules, "core.rag.admin", admin_stub)
     expected = ["dotenv", "sqlite"]
     if rag_enabled:
         expected += [
@@ -173,7 +182,7 @@ from dataclasses import asdict
 import dotenv
 dotenv.load_dotenv = lambda: False
 import main
-import config_store
+from db import config_store
 
 if os.environ.get('CREATE_PROFILE'):
     config_store.update_configs({'MODEL': 'saved-primary', 'MODEL_2': 'saved-secondary'})
@@ -247,7 +256,12 @@ dotenv.load_dotenv = lambda: False
 
 class NoRagImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'rag', 'rag_admin', 'rag_index', 'agno', 'lancedb', 'cohere'} or fullname == 'routers.rag_admin':
+        if (
+            fullname.split('.')[0] in {'agno', 'lancedb', 'cohere'}
+            or fullname == 'core.rag'
+            or fullname.startswith('core.rag.')
+            or fullname == 'api.routes.rag_admin'
+        ):
             raise AssertionError(f'Unexpected RAG import: {fullname}')
 
 sys.meta_path.insert(0, NoRagImports())
@@ -312,6 +326,87 @@ assert not Path(os.environ['LANCEDB_PATH']).exists()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_startup_loads_env_file_before_module_initialization(tmp_path):
+    # Isolated startup: the required values exist only in a .env file that
+    # main.py's own load_dotenv() call must read, before the settings check
+    # and the core.rag module-level reads. The wrapper only redirects the
+    # discovery path to the temporary file (the repository .env stays
+    # untouched) and never loads anything by itself; cwd stays at the repo
+    # root for the relative static/ lookups.
+    repo_root = Path(__file__).resolve().parent.parent
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            (
+                "API_KEY=file-llm-key",
+                "API_URL=https://file.local/chat/completions",
+                "API_BASE=http://file-gateway.local",
+                "CHATBOT_ACCESS_KEY=file-chat-key",
+                "ADMIN_API_TOKEN=file-admin-token",
+                "INDEX_TEMPLATE_FILE=inscripote.j2",
+                "MODEL=file-model",
+                "RAG_MODE=true",
+                "RAG_EMBEDDING_MODEL=file-embedding",
+            )
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    script = f"""
+import os
+import runpy
+import sys
+
+sys.path.insert(0, {str(repo_root)!r})
+for name in (
+    "API_KEY",
+    "API_URL",
+    "API_BASE",
+    "CHATBOT_ACCESS_KEY",
+    "ADMIN_API_TOKEN",
+    "RAG_MODE",
+    "PYTHON_DOTENV_DISABLED",
+):
+    assert name not in os.environ, name + " inherited from the parent environment"
+
+import dotenv
+
+_real_load_dotenv = dotenv.load_dotenv
+
+
+def _redirected_load_dotenv(*args, **kwargs):
+    return _real_load_dotenv(dotenv_path={str(env_file)!r}, *args, **kwargs)
+
+
+dotenv.load_dotenv = _redirected_load_dotenv
+
+namespace = runpy.run_path({str(repo_root / "main.py")!r})
+
+assert namespace["RAG_MODE"] is True
+assert namespace["CHATBOT_ACCESS_KEY"] == "file-chat-key"
+import core.rag.index as rag_index
+
+assert rag_index.API_KEY == "file-llm-key"
+assert rag_index.API_BASE == "http://file-gateway.local"
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=repo_root,
+        env={
+            "CONFIG_DB_PATH": str(tmp_path / "config.sqlite3"),
+            "RAG_DOCS_DIR": str(tmp_path / "documents"),
+            "RAG_DOCS_DIR_2": str(tmp_path / "documents2"),
+            "LANCEDB_PATH": str(tmp_path / "lancedb"),
+            "LOG_DIR": str(tmp_path / "logs"),
+            "MAX_PROFILES": "2",
+        },
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     ("environment", "missing"),
     [
@@ -359,7 +454,7 @@ def test_proxy_install_can_configure_its_first_embedding_model_later(
     monkeypatch.setenv("RAG_EMBEDDING_MODEL", "other-embedding")
     config_store.initialize_database(validate_startup=True)
 
-    from profile_resolver import resolve_chat_profile
+    from core.profiles import resolve_chat_profile
 
     assert resolve_chat_profile("2").model == "saved-chat"
     assert config_store.get_embedding_settings().model == "first-embedding"

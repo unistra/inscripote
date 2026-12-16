@@ -11,7 +11,7 @@ import pytest
 import yaml
 from dotenv import dotenv_values
 
-import config_store
+from db import config_store
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVICE_PAIRS = [("streamlit", "chatbot")]
@@ -121,7 +121,7 @@ def _load_client_module(monkeypatch, service, environment):
     # Separate imports model separate Streamlit processes and their URL snapshots.
     monkeypatch.setenv("FASTAPI_URL", environment["FASTAPI_URL"])
     name = "_environment_api_client_" + service.replace("-", "_")
-    spec = importlib.util.spec_from_file_location(name, ROOT / "utils/api_client.py")
+    spec = importlib.util.spec_from_file_location(name, ROOT / "ui/api_client.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, module)

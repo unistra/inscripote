@@ -6,7 +6,7 @@ from functools import partial
 import pytest
 from fastapi.testclient import TestClient
 
-import config_store as store
+from db import config_store as store
 from main import app
 
 client = TestClient(app)

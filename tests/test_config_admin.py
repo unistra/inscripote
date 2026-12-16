@@ -8,16 +8,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import StrictStr
 
-import config_store
+from db import config_store
 from main import app
-from routers.config_admin import config_admin_router
+from api.routes.config_admin import config_admin_router
 
 client = TestClient(app)
 
 
 @pytest.fixture
 def gateway_catalog(monkeypatch):
-    import routers.config_admin as router
+    import api.routes.config_admin as router
 
     monkeypatch.setenv("API_URL", "https://gateway.test/prefix/v1/chat/completions")
     monkeypatch.setenv("API_KEY", "gateway-private-key")

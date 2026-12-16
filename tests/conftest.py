@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-import config_store
+from db import config_store
 
 # Dummy values so `main` imports without a .env file (CI has none).
 os.environ.setdefault("API_KEY", "test-api-key")
@@ -18,7 +18,7 @@ os.environ.setdefault("ADMIN_API_TOKEN", "test-admin-token")
 os.environ.setdefault("INDEX_TEMPLATE_FILE", "inscripote.j2")
 os.environ.setdefault("RAG_MODE", "false")
 # Keep tests hermetic: the rewriting path has dedicated tests and would
-# otherwise hit the LLM-fallback branch in the inject_context tests.
+# otherwise hit the LLM-fallback branch in the context-injection tests.
 os.environ.setdefault("RAG_REWRITE_QUERY", "false")
 
 
@@ -85,3 +85,96 @@ def corpus_paths(config_db):
         return None
 
     return configure
+
+
+@pytest.fixture
+def llm_clients():
+    import asyncio
+
+    import httpx
+
+    clients = []
+    close = httpx.AsyncClient.aclose
+    yield clients
+    for instance in clients:
+        if not instance.is_closed:
+            asyncio.run(close(instance))
+
+
+@pytest.fixture
+def strict_llm_transport(monkeypatch, llm_clients):
+    # Imports différés : `main` ne doit être importé qu'après l'isolation de
+    # pytest_configure, et uniquement si un test demande ce transport.
+    import json
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    import main
+    from core import chat as core_chat
+
+    monkeypatch.setattr(
+        main.chat_settings, "api_url", "https://llm.invalid/v1/chat/completions"
+    )
+    monkeypatch.setattr(main.chat_settings, "api_key", "llm-only-test-key")
+    # Les deux sources doivent rester cohérentes : la page rend la clé globale,
+    # la route valide la clé des settings.
+    monkeypatch.setattr(main, "CHATBOT_ACCESS_KEY", "chat-only-test-key")
+    monkeypatch.setattr(main.chat_settings, "access_key", "chat-only-test-key")
+    async_client = httpx.AsyncClient
+
+    def install(expected_payload, response):
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            assert request.method == "POST"
+            assert str(request.url) == "https://llm.invalid/v1/chat/completions"
+            assert request.headers["Authorization"] == "Bearer llm-only-test-key"
+            assert request.headers["Content-Type"] == "application/json"
+            assert json.loads(request.content) == expected_payload
+            if isinstance(response, BaseException):
+                raise response
+            if callable(response):
+                return response(request)
+            return response
+
+        def create_client(*args, **kwargs):
+            instance = async_client(
+                *args,
+                **kwargs,
+                transport=httpx.MockTransport(handle),
+                trust_env=False,
+            )
+            instance.aclose = AsyncMock(wraps=instance.aclose)
+            llm_clients.append(instance)
+            return instance
+
+        monkeypatch.setattr(core_chat.httpx, "AsyncClient", create_client)
+        return requests
+
+    return install
+
+
+@pytest.fixture
+def reset_rag_state(monkeypatch):
+    """Remet à zéro les quatre objets de coordination process-wide de core.rag.
+
+    Renvoie un callable à appeler à l'endroit exact du montage concerné ; les
+    variantes propres à un scénario (compteurs d'usage, différé de nettoyage,
+    chemins) restent des setattr explicites à côté de l'appel. Imports
+    différés : ce conftest est chargé avant pytest_configure, qui isole
+    l'environnement (voir plus haut) ; core.rag lit des variables d'environnement.
+    """
+    import asyncio
+
+    from core.rag import admin as rag_admin
+    from core.rag import index as rag_index
+
+    def reset():
+        monkeypatch.setattr(rag_index, "_pointer_lock", asyncio.Lock())
+        monkeypatch.setattr(rag_admin, "_reindex_tasks", {})
+        monkeypatch.setattr(rag_admin, "_reindex_locks", {})
+        monkeypatch.setattr(rag_admin, "_corpus_locks", {})
+
+    return reset

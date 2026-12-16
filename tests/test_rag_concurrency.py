@@ -8,11 +8,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-import config_store
-import rag
-import rag_admin
-import rag_index
-from routers.rag_admin import admin_rag_router
+from db import config_store
+from core.rag import search as rag
+from core.rag import documents as rag_documents
+from core.rag import index as rag_index
+from api.routes.rag_admin import admin_rag_router
 
 
 @pytest.fixture
@@ -141,7 +141,7 @@ def test_slow_document_io_does_not_block_independent_request(monkeypatch):
         assert release.wait(5)
         return {"documents": [], "shared": False}
 
-    monkeypatch.setattr(rag_admin, "list_documents", slow)
+    monkeypatch.setattr(rag_documents, "list_documents", slow)
 
     async def scenario():
         async with httpx.AsyncClient(

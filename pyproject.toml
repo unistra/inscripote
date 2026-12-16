@@ -19,6 +19,7 @@ dependencies = [
     "markdown-it-py==4.2.0",
     "pillow==13.0.0",
     "streamlit==1.66.1",
+    "defusedcsv==3.0.0",
 ]
 
 [tool.ty.src]

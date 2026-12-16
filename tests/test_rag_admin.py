@@ -1,17 +1,18 @@
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import sqlite3
-import config_store
+from db.connection import database_path
 from io import BytesIO
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import rag_admin
-from main import app
-from routers.rag_admin import admin_rag_router
+from core.rag import admin as rag_admin
+from core.rag import documents as rag_documents
+from api.routes.rag_admin import admin_rag_router
 
 rag_app = FastAPI()
 rag_app.include_router(admin_rag_router)
@@ -26,26 +27,7 @@ def _setup_dirs(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
     monkeypatch.setenv("RAG_DOCS_DIR_2", "")
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
-        connection,
-    ):
-        connection.execute(
-            "UPDATE rag_corpora SET docs_dir = ? WHERE owner_profile_id = 1",
-            (str(docs1),),
-        )
-        connection.execute(
-            "UPDATE profiles SET rag_context_profile_id = 1 WHERE id = 2"
-        )
-    return docs1
-
-
-def _setup_dirs_shared(tmp_path, monkeypatch):
-    docs1 = tmp_path / "docs1"
-    docs1.mkdir()
-    monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
-    monkeypatch.setenv("RAG_DOCS_DIR_2", "")
-    with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -66,7 +48,7 @@ def _setup_dirs_independent(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_DOCS_DIR", str(docs1))
     monkeypatch.setenv("RAG_DOCS_DIR_2", str(docs2))
     with (
-        closing(sqlite3.connect(config_store._database_path(None))) as connection,
+        closing(sqlite3.connect(database_path(None))) as connection,
         connection,
     ):
         connection.execute(
@@ -88,63 +70,63 @@ def _setup_dirs_independent(tmp_path, monkeypatch):
 
 def test_validate_filename_rejects_parent_traversal():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("../etc/passwd")
+        rag_documents._validate_filename("../etc/passwd")
 
 
 def test_validate_filename_rejects_absolute_path():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("/etc/passwd")
+        rag_documents._validate_filename("/etc/passwd")
 
 
 def test_validate_filename_rejects_empty_segment():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a//b.txt")
+        rag_documents._validate_filename("a//b.txt")
 
 
 def test_validate_filename_rejects_trailing_slash():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a/b.txt/")
+        rag_documents._validate_filename("a/b.txt/")
 
 
 def test_validate_filename_rejects_backslash():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("a\\b.txt")
+        rag_documents._validate_filename("a\\b.txt")
 
 
 def test_validate_filename_rejects_bad_extension():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("malware.exe")
+        rag_documents._validate_filename("malware.exe")
 
 
 def test_validate_filename_rejects_empty():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("")
+        rag_documents._validate_filename("")
 
 
 def test_validate_filename_rejects_dot():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename(".")
+        rag_documents._validate_filename(".")
 
 
 def test_validate_filename_rejects_double_dot():
     with pytest.raises(rag_admin.ValidationError):
-        rag_admin._validate_filename("..")
+        rag_documents._validate_filename("..")
 
 
 def test_validate_filename_accepts_valid():
-    rag_admin._validate_filename("document.txt")
+    rag_documents._validate_filename("document.txt")
 
 
 def test_validate_filename_accepts_valid_md():
-    rag_admin._validate_filename("notes.md")
+    rag_documents._validate_filename("notes.md")
 
 
 def test_validate_filename_accepts_relative_path():
-    rag_admin._validate_filename("faq/aide.txt")
+    rag_documents._validate_filename("faq/aide.txt")
 
 
 def test_validate_filename_accepts_nested_path():
-    rag_admin._validate_filename("guides/accueil/bienvenue.md")
+    rag_documents._validate_filename("guides/accueil/bienvenue.md")
 
 
 # --- GET ---
@@ -234,7 +216,7 @@ def test_get_includes_empty_directories(tmp_path, monkeypatch):
 
 
 def test_get_profile_shared(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.get("/api/admin/rag/2/documents", headers=AUTH)
     assert response.status_code == 200
     data = response.json()
@@ -320,8 +302,8 @@ def test_post_size_exceeded(tmp_path, monkeypatch):
 def test_post_size_exceeded_env(tmp_path, monkeypatch):
     docs1 = _setup_dirs(tmp_path, monkeypatch)
     monkeypatch.setenv("RAG_MAX_UPLOAD_SIZE_MB", "1")
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE_MB", 1)
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE", 1 * 1024 * 1024)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE_MB", 1)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE", 1 * 1024 * 1024)
     big_content = b"x" * (2 * 1024 * 1024)
     response = client.post(
         "/api/admin/rag/1/documents",
@@ -337,9 +319,9 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
     docs1 = _setup_dirs(tmp_path, monkeypatch)
     original = docs1 / "guide.txt"
     original.write_bytes(b"Original")
-    monkeypatch.setattr(rag_admin, "MAX_UPLOAD_SIZE", 4)
+    monkeypatch.setattr(rag_documents, "MAX_UPLOAD_SIZE", 4)
     with pytest.raises(rag_admin.SizeExceededError):
-        rag_admin.replace_document(
+        rag_documents.replace_document(
             "1", str(docs1), "", "guide.txt", new_name, iter([b"12", b"345"])
         )
     assert original.read_bytes() == b"Original"
@@ -347,7 +329,7 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
     if new_name != "guide.txt":
         assert not (docs1 / new_name).exists()
     assert (
-        rag_admin.add_document("1", str(docs1), "", "exact.txt", iter([b"1234"]))[
+        rag_documents.add_document("1", str(docs1), "", "exact.txt", iter([b"1234"]))[
             "size"
         ]
         == 4
@@ -355,7 +337,7 @@ def test_oversized_replacement_preserves_original(tmp_path, monkeypatch, new_nam
 
 
 def test_post_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/documents",
         headers=AUTH,
@@ -643,7 +625,7 @@ def test_put_directory_rejected(tmp_path, monkeypatch):
 
 
 def test_put_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.put(
         "/api/admin/rag/2/documents",
         headers=AUTH,
@@ -719,7 +701,7 @@ def test_delete_directory_rejected(tmp_path, monkeypatch):
 
 
 def test_delete_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.delete(
         "/api/admin/rag/2/documents", headers=AUTH, params={"path": "doc.txt"}
     )
@@ -830,7 +812,7 @@ def test_move_symlink_rejected(tmp_path, monkeypatch):
 
 
 def test_move_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/documents/move",
         headers=AUTH,
@@ -995,7 +977,7 @@ def test_create_folder_absolute_path(tmp_path, monkeypatch):
 
 
 def test_create_folder_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.post(
         "/api/admin/rag/2/folders",
         headers=AUTH,
@@ -1062,16 +1044,30 @@ def test_delete_folder_traversal(tmp_path, monkeypatch):
 
 
 def test_delete_folder_shared_profile(tmp_path, monkeypatch):
-    _setup_dirs_shared(tmp_path, monkeypatch)
+    _setup_dirs(tmp_path, monkeypatch)
     response = client.delete(
         "/api/admin/rag/2/folders", headers=AUTH, params={"path": "faq"}
     )
     assert response.status_code == 403
 
 
-# --- Non-régression ---
+# --- ERROR MAPPING ---
 
 
-def test_chat_proxy_still_works():
-    response = TestClient(app).post("/api/chat")
-    assert response.status_code == 401
+def test_context_unavailable_maps_to_503_without_error_log(monkeypatch, caplog):
+    """Pin the mapping order in ``_rag_admin_errors``.
+
+    ``ContextUnavailableError`` is a ``RuntimeError`` subclass: it must be
+    caught by the admin mapping (503, fixed message) before
+    ``storage_errors()`` sees it and turns it into a logged 500.
+    """
+
+    def unavailable(*args, **kwargs):
+        raise rag_admin.ContextUnavailableError("Profile has no RAG context.")
+
+    monkeypatch.setattr(rag_admin, "get_reindex_status", unavailable)
+    caplog.set_level(logging.ERROR)
+    response = client.get("/api/admin/rag/1/reindex/status", headers=AUTH)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "RAG context unavailable."
+    assert caplog.records == []

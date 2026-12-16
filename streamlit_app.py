@@ -1,3 +1,10 @@
+"""Streamlit admin UI entrypoint: authentication, navigation and sidebar.
+
+Verifies the admin token against the FastAPI backend, then exposes the
+authenticated pages through ``st.navigation``. ``ENVIRONMENT=test`` adds a
+"— Test" title suffix and a warning banner.
+"""
+
 import os
 
 from dotenv import load_dotenv
@@ -8,7 +15,7 @@ import httpx  # noqa: E402
 
 import streamlit as st  # noqa: E402
 
-from utils import api_client  # noqa: E402
+from ui import api_client  # noqa: E402
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "production")
 
@@ -112,16 +119,16 @@ except (api_client.ApiError, httpx.HTTPError):
 
 st.session_state["backend_rag_mode"] = rag_enabled
 
-pages = [st.Page("app_pages/logs.py", title="Logs", icon=":material/description:")]
+pages = [st.Page("ui/pages/logs.py", title="Logs", icon=":material/description:")]
 if rag_enabled:
     pages.append(
         st.Page(
-            "app_pages/documents.py", title="Documents RAG", icon=":material/folder:"
+            "ui/pages/documents.py", title="Documents RAG", icon=":material/folder:"
         )
     )
 pages.append(
     st.Page(
-        "app_pages/configuration.py",
+        "ui/pages/configuration.py",
         title="Configuration",
         icon=":material/settings:",
     )
@@ -129,14 +136,14 @@ pages.append(
 if public_page_editable:
     pages.append(
         st.Page(
-            "app_pages/appearance.py",
+            "ui/pages/appearance.py",
             title="Apparence",
             icon=":material/palette:",
         )
     )
 pages.append(
     st.Page(
-        "app_pages/chatbot_test.py",
+        "ui/pages/chatbot_test.py",
         title="Chatbot",
         icon=":material/chat:",
     )

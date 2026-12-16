@@ -5,7 +5,7 @@ from contextlib import ExitStack
 import httpx
 import pytest
 
-from utils import api_client
+from ui import api_client
 
 
 @pytest.fixture

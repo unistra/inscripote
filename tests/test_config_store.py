@@ -4,7 +4,12 @@ from typing import cast
 
 import pytest
 
-from config_store import get_config, initialize_database, update_config, update_configs
+from db.config_store import (
+    get_config,
+    initialize_database,
+    update_config,
+    update_configs,
+)
 
 
 @pytest.fixture

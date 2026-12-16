@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-import rag_index
+from core.rag import index as rag_index
 
 
 SOURCE_URL_CASES: list[tuple[str, str | None]] = [
